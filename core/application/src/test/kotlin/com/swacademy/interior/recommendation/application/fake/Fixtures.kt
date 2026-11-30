@@ -1,0 +1,28 @@
+package com.swacademy.interior.recommendation.application.fake
+
+import com.swacademy.interior.recommendation.domain.Category
+import com.swacademy.interior.recommendation.domain.Color
+import com.swacademy.interior.recommendation.domain.Product
+import com.swacademy.interior.recommendation.domain.ProductAttributes
+import com.swacademy.interior.recommendation.domain.ProductId
+
+val TABLES = Category("Tables")
+val CHAIRS = Category("Chairs")
+
+val brown = Color("Brown")
+val black = Color("Black")
+val white = Color("White")
+
+fun product(
+    id: String,
+    category: Category,
+    styles: Set<String> = setOf("Traditional"),
+    colors: Set<Color> = emptySet(),
+    reviewCount: Int = 1,
+) = Product(
+    id = ProductId(id),
+    name = "product-$id",
+    category = category,
+    attributes = ProductAttributes(styles = styles, colors = colors, materials = setOf("Wood")),
+    reviewCount = reviewCount,
+)

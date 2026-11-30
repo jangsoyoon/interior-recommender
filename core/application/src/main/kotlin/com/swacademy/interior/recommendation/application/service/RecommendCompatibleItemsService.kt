@@ -1,0 +1,59 @@
+package com.swacademy.interior.recommendation.application.service
+
+import com.swacademy.interior.recommendation.application.port.`in`.RecommendCommand
+import com.swacademy.interior.recommendation.application.port.`in`.RecommendCompatibleItemsUseCase
+import com.swacademy.interior.recommendation.application.port.out.ComplementCategoryRepository
+import com.swacademy.interior.recommendation.application.port.out.ImageSimilarityPort
+import com.swacademy.interior.recommendation.application.port.out.ProductRepository
+import com.swacademy.interior.recommendation.domain.Category
+import com.swacademy.interior.recommendation.domain.CategoryRecommendation
+import com.swacademy.interior.recommendation.domain.Product
+import com.swacademy.interior.recommendation.domain.RankingPolicy
+import com.swacademy.interior.recommendation.domain.Recommendation
+import com.swacademy.interior.recommendation.domain.RecommendationException
+import com.swacademy.interior.recommendation.domain.RecommendedItem
+import com.swacademy.interior.recommendation.domain.ScoringStrategy
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+
+@Service
+@Transactional(readOnly = true)
+class RecommendCompatibleItemsService(
+    private val productRepository: ProductRepository,
+    private val complementCategoryRepository: ComplementCategoryRepository,
+    private val imageSimilarityPort: ImageSimilarityPort,
+    private val scoringStrategy: ScoringStrategy,
+) : RecommendCompatibleItemsUseCase {
+
+    override fun recommend(command: RecommendCommand): Recommendation {
+        val anchor = productRepository.findById(command.anchorId)
+            ?: throw RecommendationException.ProductNotFound(command.anchorId)
+
+        val targets = complementCategoryRepository.targetsOf(anchor.category)
+            .filterNot { it == anchor.category }
+        if (targets.isEmpty()) throw RecommendationException.NoComplementCategory(anchor.category)
+
+        val groups = targets.mapNotNull { recommendWithin(anchor, it, command.topN) }
+        return Recommendation(anchor, groups)
+    }
+
+    /** 카테고리 하나 안에서: 후보 → 이미지 유사도 정규화 → 어울림 점수 → 정렬 → 상위 topN */
+    private fun recommendWithin(anchor: Product, category: Category, topN: Int): CategoryRecommendation? {
+        val candidates = productRepository.findRecommendableByCategory(category)
+            .filterNot { it.id == anchor.id }
+        if (candidates.isEmpty()) return null
+
+        val imageSimilarity = RankingPolicy.normalizeImageSimilarity(
+            imageSimilarityPort.similarities(anchor.id, candidates.map { it.id })
+        )
+        val hiddenGems = RankingPolicy.hiddenGemsAmong(candidates)
+
+        val items = candidates
+            .map { it to scoringStrategy.score(anchor, it, imageSimilarity[it.id] ?: 0.0) }
+            .sortedWith(RankingPolicy.byCompatibility)
+            .take(topN)
+            .map { (product, breakdown) -> RecommendedItem(product, breakdown, product.id in hiddenGems) }
+
+        return CategoryRecommendation(category, items)
+    }
+}

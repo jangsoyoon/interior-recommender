@@ -1,0 +1,18 @@
+package com.swacademy.interior.recommendation.application.port.`in`
+
+import com.swacademy.interior.recommendation.domain.ProductId
+import com.swacademy.interior.recommendation.domain.Recommendation
+
+/** 기준 상품을 고르면, 함께 둘 품목마다 어울리는 상품을 추천한다. */
+interface RecommendCompatibleItemsUseCase {
+    fun recommend(command: RecommendCommand): Recommendation
+}
+
+data class RecommendCommand(
+    val anchorId: ProductId,
+    val topN: Int = 5,
+) {
+    init {
+        require(topN in 1..50) { "topN은 1~50 사이여야 합니다" }
+    }
+}

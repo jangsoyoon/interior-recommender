@@ -1,0 +1,114 @@
+package com.swacademy.interior.recommendation.application
+
+import com.swacademy.interior.recommendation.application.fake.CHAIRS
+import com.swacademy.interior.recommendation.application.fake.FakeComplementCategoryRepository
+import com.swacademy.interior.recommendation.application.fake.FakeImageSimilarityPort
+import com.swacademy.interior.recommendation.application.fake.FakeProductRepository
+import com.swacademy.interior.recommendation.application.fake.TABLES
+import com.swacademy.interior.recommendation.application.fake.black
+import com.swacademy.interior.recommendation.application.fake.brown
+import com.swacademy.interior.recommendation.application.fake.product
+import com.swacademy.interior.recommendation.application.fake.white
+import com.swacademy.interior.recommendation.application.port.`in`.RecommendCommand
+import com.swacademy.interior.recommendation.application.port.`in`.RecommendCompatibleItemsUseCase
+import com.swacademy.interior.recommendation.application.service.RecommendCompatibleItemsService
+import com.swacademy.interior.recommendation.domain.Category
+import com.swacademy.interior.recommendation.domain.ProductId
+import com.swacademy.interior.recommendation.domain.RecommendationException
+import com.swacademy.interior.recommendation.domain.WeightedCompatibilityScoring
+import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.junit.jupiter.api.Test
+
+/** UseCase 인터페이스 기준으로만 테스트한다 (서비스 구현을 바꿔도 테스트는 그대로). */
+class RecommendCompatibleItemsUseCaseTest {
+
+    private val products = FakeProductRepository()
+    private val complements = FakeComplementCategoryRepository(mapOf(TABLES to listOf(CHAIRS)))
+    private val images = FakeImageSimilarityPort()
+
+    private val useCase: RecommendCompatibleItemsUseCase =
+        RecommendCompatibleItemsService(products, complements, images, WeightedCompatibilityScoring.default())
+
+    @Test
+    fun `투톤 식탁에는 두 색이 모두 맞는 의자가 한 색만 맞는 의자보다 앞선다`() {
+        val table = product("T1", TABLES, colors = setOf(brown, black))
+        val twoTone = product("C1", CHAIRS, colors = setOf(black, brown))
+        val oneTone = product("C2", CHAIRS, colors = setOf(white, brown))
+        products.save(table, twoTone, oneTone)
+        images.sameSimilarityFor(table, twoTone, oneTone)
+
+        val result = useCase.recommend(RecommendCommand(table.id))
+
+        assertThat(result.itemsOf(CHAIRS).map { it.product.id })
+            .containsExactly(twoTone.id, oneTone.id)
+    }
+
+    @Test
+    fun `이미지가 더 비슷한 의자가 앞선다`() {
+        val table = product("T1", TABLES, colors = setOf(brown))
+        val similar = product("C1", CHAIRS, colors = setOf(brown))
+        val different = product("C2", CHAIRS, colors = setOf(brown))
+        products.save(table, similar, different)
+        images.register(table, similar, 0.9)
+        images.register(table, different, 0.3)
+
+        val result = useCase.recommend(RecommendCommand(table.id))
+
+        assertThat(result.itemsOf(CHAIRS).first().product.id).isEqualTo(similar.id)
+    }
+
+    @Test
+    fun `어울림 점수가 같으면 리뷰가 많은 상품이 먼저 온다`() {
+        val table = product("T1", TABLES, colors = setOf(brown))
+        val few = product("C1", CHAIRS, colors = setOf(brown), reviewCount = 2)
+        val many = product("C2", CHAIRS, colors = setOf(brown), reviewCount = 10)
+        products.save(table, few, many)
+        images.sameSimilarityFor(table, few, many)
+
+        val result = useCase.recommend(RecommendCommand(table.id))
+
+        assertThat(result.itemsOf(CHAIRS).map { it.product.id }).containsExactly(many.id, few.id)
+    }
+
+    @Test
+    fun `카테고리 인기 상위 20퍼센트가 아닌 상품은 숨은 상품으로 표시된다`() {
+        val table = product("T1", TABLES)
+        val chairs = listOf(1, 1, 1, 1, 50).mapIndexed { i, reviews ->
+            product("C$i", CHAIRS, reviewCount = reviews)
+        }
+        products.save(table, *chairs.toTypedArray())
+
+        val result = useCase.recommend(RecommendCommand(table.id))
+
+        val hiddenById = result.itemsOf(CHAIRS).associate { it.product.id to it.hiddenGem }
+        assertThat(hiddenById[ProductId("C4")]).isFalse()   // 리뷰 50개
+        assertThat(hiddenById[ProductId("C0")]).isTrue()    // 리뷰 1개
+    }
+
+    @Test
+    fun `topN개까지만 추천한다`() {
+        val table = product("T1", TABLES)
+        val chairs = (1..10).map { product("C$it", CHAIRS) }
+        products.save(table, *chairs.toTypedArray())
+
+        val result = useCase.recommend(RecommendCommand(table.id, topN = 3))
+
+        assertThat(result.itemsOf(CHAIRS)).hasSize(3)
+    }
+
+    @Test
+    fun `기준 상품이 없으면 ProductNotFound 예외가 난다`() {
+        assertThatThrownBy { useCase.recommend(RecommendCommand(ProductId("NOPE"))) }
+            .isInstanceOf(RecommendationException.ProductNotFound::class.java)
+    }
+
+    @Test
+    fun `함께 추천할 품목이 정의되지 않았으면 NoComplementCategory 예외가 난다`() {
+        val rug = product("R1", Category("Rugs"))
+        products.save(rug)
+
+        assertThatThrownBy { useCase.recommend(RecommendCommand(rug.id)) }
+            .isInstanceOf(RecommendationException.NoComplementCategory::class.java)
+    }
+}

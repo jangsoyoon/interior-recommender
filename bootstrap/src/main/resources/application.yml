@@ -1,0 +1,25 @@
+spring:
+  application:
+    name: interior-recommender
+  threads:
+    virtual:
+      enabled: true          # Java 21 가상 스레드: 블로킹 I/O(JPA)를 그대로 쓰면서 동시 처리
+  mvc:
+    problemdetails:
+      enabled: true
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/interior}
+    username: ${DB_USERNAME:interior}
+    password: ${DB_PASSWORD}  # 값은 .env 또는 환경 변수로만 넣는다 (저장소에 커밋 금지)
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate.default_batch_fetch_size: 100
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
