@@ -3,20 +3,25 @@ spring:
     name: interior-recommender
   threads:
     virtual:
-      enabled: true          # Java 21 가상 스레드: 블로킹 I/O(JPA)를 그대로 쓰면서 동시 처리
+      enabled: true          # Java 21 가상 스레드: 블로킹 I/O(JDBC)를 그대로 쓰면서 동시 처리
   mvc:
     problemdetails:
       enabled: true
   datasource:
-    url: ${DB_URL:jdbc:postgresql://localhost:5432/interior}
+    url: ${DB_URL:jdbc:postgresql://localhost:5433/interior}
     username: ${DB_USERNAME:interior}
     password: ${DB_PASSWORD}  # 값은 .env 또는 환경 변수로만 넣는다 (저장소에 커밋 금지)
-  jpa:
-    open-in-view: false
-    hibernate:
-      ddl-auto: validate
-    properties:
-      hibernate.default_batch_fetch_size: 100
+  flyway:
+    enabled: true             # adapter/out-persistence 의 db/migration 으로 테이블 생성
+
+interior:
+  seed:
+    # interior-data/out/backend 폴더 경로를 주면 시작할 때 상품·품목 연결표를 적재한다 (여러 번 실행해도 안전)
+    dir: ${INTERIOR_SEED_DIR:}
+  embedding:
+    # 같은 폴더의 image_emb.f32, image_emb_ids.txt 를 메모리에 올린다. 비우면 이미지 유사도 없이 추천
+    dir: ${INTERIOR_EMBEDDING_DIR:}
+    dim: 512
 
 management:
   endpoints:

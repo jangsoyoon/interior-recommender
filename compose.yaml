@@ -8,7 +8,7 @@ services:
       POSTGRES_USER: interior
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?.env에 POSTGRES_PASSWORD를 설정하세요}
     ports:
-      - "5432:5432"
+      - "5433:5432"                    # 다른 프로젝트 PostgreSQL(5432)과 겹치지 않게
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
