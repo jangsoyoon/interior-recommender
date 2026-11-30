@@ -9,10 +9,13 @@ import jakarta.validation.constraints.NotBlank
 data class RecommendRequest(
     @field:NotBlank val anchorItemId: String,
     @field:Min(1) @field:Max(50) val topN: Int = 5,
+    /** 공간 사진 분석 번호 (선택). 분석이 끝났으면 공간과의 어울림도 점수에 반영 */
+    val analysisId: String? = null,
 )
 
 data class RecommendationResponse(
     val anchorItemId: String,
+    val roomApplied: Boolean,
     val groups: List<GroupResponse>,
 ) {
     data class GroupResponse(val category: String, val items: List<ItemResponse>)
@@ -29,6 +32,7 @@ data class RecommendationResponse(
 // 도메인 → 응답 변환은 매퍼 라이브러리 대신 확장 함수로 명시적으로 쓴다.
 fun Recommendation.toResponse() = RecommendationResponse(
     anchorItemId = anchor.id.value,
+    roomApplied = roomApplied,
     groups = groups.map { group ->
         RecommendationResponse.GroupResponse(group.category.name, group.items.map { it.toResponse() })
     },

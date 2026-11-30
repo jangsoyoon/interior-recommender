@@ -3,9 +3,11 @@ package com.swacademy.interior.recommendation.application.fake
 import com.swacademy.interior.recommendation.application.port.out.ComplementCategoryRepository
 import com.swacademy.interior.recommendation.application.port.out.ImageSimilarityPort
 import com.swacademy.interior.recommendation.application.port.out.ProductRepository
+import com.swacademy.interior.recommendation.application.port.out.RoomContextPort
 import com.swacademy.interior.recommendation.domain.Category
 import com.swacademy.interior.recommendation.domain.Product
 import com.swacademy.interior.recommendation.domain.ProductId
+import com.swacademy.interior.recommendation.domain.RoomContext
 
 class FakeProductRepository : ProductRepository {
     private val store = linkedMapOf<ProductId, Product>()
@@ -37,4 +39,24 @@ class FakeImageSimilarityPort : ImageSimilarityPort {
 
     override fun similarities(anchorId: ProductId, candidateIds: List<ProductId>): Map<ProductId, Double> =
         candidateIds.mapNotNull { id -> sims[anchorId to id]?.let { id to it } }.toMap()
+}
+
+/** 분석 번호 → 공간 속성. 등록만 하고 완료 안 한 분석은 null */
+class FakeRoomContextPort : RoomContextPort {
+    private val completed = mutableMapOf<String, RoomContext>()
+    private val pending = mutableSetOf<String>()
+
+    fun completed(analysisId: String, room: RoomContext) {
+        completed[analysisId] = room
+    }
+
+    fun pending(analysisId: String) {
+        pending += analysisId
+    }
+
+    override fun findCompleted(analysisId: String): RoomContext? {
+        completed[analysisId]?.let { return it }
+        if (analysisId in pending) return null
+        throw IllegalArgumentException("없는 분석: $analysisId")
+    }
 }

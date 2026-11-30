@@ -5,6 +5,7 @@ import com.swacademy.interior.recommendation.application.port.`in`.RecommendComp
 import com.swacademy.interior.recommendation.application.port.out.ComplementCategoryRepository
 import com.swacademy.interior.recommendation.application.port.out.ImageSimilarityPort
 import com.swacademy.interior.recommendation.application.port.out.ProductRepository
+import com.swacademy.interior.recommendation.application.port.out.RoomContextPort
 import com.swacademy.interior.recommendation.domain.Category
 import com.swacademy.interior.recommendation.domain.CategoryRecommendation
 import com.swacademy.interior.recommendation.domain.Product
@@ -12,6 +13,7 @@ import com.swacademy.interior.recommendation.domain.RankingPolicy
 import com.swacademy.interior.recommendation.domain.Recommendation
 import com.swacademy.interior.recommendation.domain.RecommendationException
 import com.swacademy.interior.recommendation.domain.RecommendedItem
+import com.swacademy.interior.recommendation.domain.RoomContext
 import com.swacademy.interior.recommendation.domain.ScoringStrategy
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -22,6 +24,7 @@ class RecommendCompatibleItemsService(
     private val productRepository: ProductRepository,
     private val complementCategoryRepository: ComplementCategoryRepository,
     private val imageSimilarityPort: ImageSimilarityPort,
+    private val roomContextPort: RoomContextPort,
     private val scoringStrategy: ScoringStrategy,
 ) : RecommendCompatibleItemsUseCase {
 
@@ -33,12 +36,15 @@ class RecommendCompatibleItemsService(
             .filterNot { it == anchor.category }
         if (targets.isEmpty()) throw RecommendationException.NoComplementCategory(anchor.category)
 
-        val groups = targets.mapNotNull { recommendWithin(anchor, it, command.topN) }
-        return Recommendation(anchor, groups)
+        // 분석이 아직 안 끝났으면 공간 없이 추천하고, 응답에 반영 여부를 표시한다
+        val room = command.analysisId?.let { roomContextPort.findCompleted(it) }
+
+        val groups = targets.mapNotNull { recommendWithin(anchor, it, command.topN, room) }
+        return Recommendation(anchor, groups, roomApplied = room != null)
     }
 
-    /** 카테고리 하나 안에서: 후보 → 이미지 유사도 정규화 → 어울림 점수 → 정렬 → 상위 topN */
-    private fun recommendWithin(anchor: Product, category: Category, topN: Int): CategoryRecommendation? {
+    /** 카테고리 하나 안에서: 후보 → 이미지 유사도 정규화 → 어울림 점수(+ 공간) → 정렬 → 상위 topN */
+    private fun recommendWithin(anchor: Product, category: Category, topN: Int, room: RoomContext?): CategoryRecommendation? {
         val candidates = productRepository.findRecommendableByCategory(category)
             .filterNot { it.id == anchor.id }
         if (candidates.isEmpty()) return null
@@ -49,7 +55,7 @@ class RecommendCompatibleItemsService(
         val hiddenGems = RankingPolicy.hiddenGemsAmong(candidates)
 
         val items = candidates
-            .map { it to scoringStrategy.score(anchor, it, imageSimilarity[it.id] ?: 0.0) }
+            .map { it to scoringStrategy.score(anchor, it, imageSimilarity[it.id] ?: 0.0, room) }
             .sortedWith(RankingPolicy.byCompatibility)
             .take(topN)
             .map { (product, breakdown) -> RecommendedItem(product, breakdown, product.id in hiddenGems) }

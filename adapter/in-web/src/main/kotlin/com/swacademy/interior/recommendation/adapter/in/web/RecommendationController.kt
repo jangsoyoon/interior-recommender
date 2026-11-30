@@ -17,6 +17,6 @@ class RecommendationController(
     @PostMapping
     fun recommend(@Valid @RequestBody request: RecommendRequest): RecommendationResponse =
         recommendCompatibleItems
-            .recommend(RecommendCommand(ProductId(request.anchorItemId), request.topN))
+            .recommend(RecommendCommand(ProductId(request.anchorItemId), request.topN, request.analysisId))
             .toResponse()
 }

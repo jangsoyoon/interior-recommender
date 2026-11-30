@@ -4,6 +4,7 @@ import com.swacademy.interior.recommendation.application.fake.CHAIRS
 import com.swacademy.interior.recommendation.application.fake.FakeComplementCategoryRepository
 import com.swacademy.interior.recommendation.application.fake.FakeImageSimilarityPort
 import com.swacademy.interior.recommendation.application.fake.FakeProductRepository
+import com.swacademy.interior.recommendation.application.fake.FakeRoomContextPort
 import com.swacademy.interior.recommendation.application.fake.TABLES
 import com.swacademy.interior.recommendation.application.fake.black
 import com.swacademy.interior.recommendation.application.fake.brown
@@ -15,6 +16,7 @@ import com.swacademy.interior.recommendation.application.service.RecommendCompat
 import com.swacademy.interior.recommendation.domain.Category
 import com.swacademy.interior.recommendation.domain.ProductId
 import com.swacademy.interior.recommendation.domain.RecommendationException
+import com.swacademy.interior.recommendation.domain.RoomContext
 import com.swacademy.interior.recommendation.domain.WeightedCompatibilityScoring
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -26,9 +28,10 @@ class RecommendCompatibleItemsUseCaseTest {
     private val products = FakeProductRepository()
     private val complements = FakeComplementCategoryRepository(mapOf(TABLES to listOf(CHAIRS)))
     private val images = FakeImageSimilarityPort()
+    private val rooms = FakeRoomContextPort()
 
     private val useCase: RecommendCompatibleItemsUseCase =
-        RecommendCompatibleItemsService(products, complements, images, WeightedCompatibilityScoring.default())
+        RecommendCompatibleItemsService(products, complements, images, rooms, WeightedCompatibilityScoring.default())
 
     @Test
     fun `투톤 식탁에는 두 색이 모두 맞는 의자가 한 색만 맞는 의자보다 앞선다`() {
@@ -95,6 +98,34 @@ class RecommendCompatibleItemsUseCaseTest {
         val result = useCase.recommend(RecommendCommand(table.id, topN = 3))
 
         assertThat(result.itemsOf(CHAIRS)).hasSize(3)
+    }
+
+    @Test
+    fun `공간 분석이 있으면 공간 스타일과 색에 맞는 의자가 앞선다`() {
+        val table = product("T1", TABLES, styles = setOf("Traditional", "Farmhouse"), colors = setOf(brown))
+        val traditional = product("C1", CHAIRS, styles = setOf("Traditional"), colors = setOf(black))
+        val farmhouse = product("C2", CHAIRS, styles = setOf("Farmhouse"), colors = setOf(white))
+        products.save(table, traditional, farmhouse)
+        images.sameSimilarityFor(table, traditional, farmhouse)
+        rooms.completed("room-1", RoomContext(styles = setOf("Farmhouse"), colors = setOf("White", "Brown")))
+
+        val result = useCase.recommend(RecommendCommand(table.id, analysisId = "room-1"))
+
+        assertThat(result.roomApplied).isTrue()
+        assertThat(result.itemsOf(CHAIRS).first().product.id).isEqualTo(farmhouse.id)
+        assertThat(result.itemsOf(CHAIRS).first().breakdown.reasons()).contains("공간 스타일 Farmhouse", "공간 색상 White")
+    }
+
+    @Test
+    fun `공간 분석이 아직 안 끝났으면 공간 없이 추천하고 반영 여부를 알려 준다`() {
+        val table = product("T1", TABLES)
+        products.save(table, product("C1", CHAIRS))
+        rooms.pending("room-2")
+
+        val result = useCase.recommend(RecommendCommand(table.id, analysisId = "room-2"))
+
+        assertThat(result.roomApplied).isFalse()
+        assertThat(result.itemsOf(CHAIRS)).hasSize(1)
     }
 
     @Test
