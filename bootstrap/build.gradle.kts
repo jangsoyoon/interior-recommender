@@ -10,7 +10,6 @@ dependencies {
     implementation(project(":adapter:out-persistence"))
     implementation(project(":adapter:out-embedding"))
     implementation("org.springframework.boot:spring-boot-starter-actuator")
-    implementation("org.jetbrains.kotlin:kotlin-reflect")
     testImplementation("org.springframework.boot:spring-boot-starter-test")
 }
 
