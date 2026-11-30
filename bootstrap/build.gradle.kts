@@ -9,6 +9,8 @@ dependencies {
     implementation(project(":adapter:in-web"))
     implementation(project(":adapter:out-persistence"))
     implementation(project(":adapter:out-embedding"))
+    implementation(project(":adapter:out-storage"))
+    implementation(project(":adapter:out-queue"))
     implementation("org.springframework.boot:spring-boot-starter-actuator")
     testImplementation("org.springframework.boot:spring-boot-starter-test")
 }

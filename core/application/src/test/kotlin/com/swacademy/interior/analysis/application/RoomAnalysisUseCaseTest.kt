@@ -1,0 +1,104 @@
+package com.swacademy.interior.analysis.application
+
+import com.swacademy.interior.analysis.application.port.`in`.GetRoomAnalysisUseCase
+import com.swacademy.interior.analysis.application.port.`in`.PhotoUpload
+import com.swacademy.interior.analysis.application.port.`in`.RecordRoomAnalysisResultUseCase
+import com.swacademy.interior.analysis.application.port.`in`.RequestRoomAnalysisCommand
+import com.swacademy.interior.analysis.application.port.`in`.RequestRoomAnalysisUseCase
+import com.swacademy.interior.analysis.application.port.out.AnalysisJobQueuePort
+import com.swacademy.interior.analysis.application.port.out.PhotoKind
+import com.swacademy.interior.analysis.application.port.out.PhotoStoragePort
+import com.swacademy.interior.analysis.application.port.out.RoomAnalysisRepository
+import com.swacademy.interior.analysis.application.service.RoomAnalysisService
+import com.swacademy.interior.analysis.domain.AnalysisStatus
+import com.swacademy.interior.analysis.domain.RoomAnalysis
+import com.swacademy.interior.analysis.domain.RoomAnalysisException
+import com.swacademy.interior.analysis.domain.RoomProfile
+import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.junit.jupiter.api.Test
+
+/** UseCase 인터페이스 기준으로만 테스트한다. */
+class RoomAnalysisUseCaseTest {
+
+    private val repository = FakeRoomAnalysisRepository()
+    private val storage = FakePhotoStorage()
+    private val queue = FakeJobQueue()
+    private val service = RoomAnalysisService(repository, storage, queue)
+
+    private val request: RequestRoomAnalysisUseCase = service
+    private val get: GetRoomAnalysisUseCase = service
+    private val record: RecordRoomAnalysisResultUseCase = service
+
+    private fun jpeg() = PhotoUpload("room.jpg", "image/jpeg", ByteArray(100) { 1 })
+
+    @Test
+    fun `분석을 요청하면 사진을 저장하고 대기 상태로 큐에 넣는다`() {
+        val analysis = request.request(RequestRoomAnalysisCommand(roomPhoto = jpeg(), moodPhoto = jpeg()))
+
+        assertThat(analysis.status).isEqualTo(AnalysisStatus.PENDING)
+        assertThat(analysis.roomPhotoPath).isEqualTo("/fake/${analysis.id}/room")
+        assertThat(analysis.moodPhotoPath).isEqualTo("/fake/${analysis.id}/mood")
+        assertThat(queue.enqueued).containsExactly(analysis.id)
+    }
+
+    @Test
+    fun `이미지가 아닌 파일은 거절하고 큐에 넣지 않는다`() {
+        val pdf = PhotoUpload("plan.pdf", "application/pdf", ByteArray(100) { 1 })
+
+        assertThatThrownBy { request.request(RequestRoomAnalysisCommand(roomPhoto = pdf)) }
+            .isInstanceOf(RoomAnalysisException.InvalidPhoto::class.java)
+        assertThat(queue.enqueued).isEmpty()
+    }
+
+    @Test
+    fun `빈 파일은 거절한다`() {
+        val empty = PhotoUpload("room.jpg", "image/jpeg", ByteArray(0))
+
+        assertThatThrownBy { request.request(RequestRoomAnalysisCommand(roomPhoto = empty)) }
+            .isInstanceOf(RoomAnalysisException.InvalidPhoto::class.java)
+    }
+
+    @Test
+    fun `워커가 완료를 알리면 공간 속성을 조회할 수 있다`() {
+        val id = request.request(RequestRoomAnalysisCommand(roomPhoto = jpeg())).id
+
+        record.markProcessing(id)
+        record.complete(id, RoomProfile(styles = setOf("Farmhouse"), colors = setOf("White")))
+
+        val done = get.get(id)
+        assertThat(done.status).isEqualTo(AnalysisStatus.DONE)
+        assertThat(done.profile()!!.styles).containsExactly("Farmhouse")
+    }
+
+    @Test
+    fun `워커가 실패를 알리면 실패 상태와 이유가 남는다`() {
+        val id = request.request(RequestRoomAnalysisCommand(roomPhoto = jpeg())).id
+
+        record.fail(id, "모델 응답을 해석할 수 없습니다")
+
+        assertThat(get.get(id).failureReason).isEqualTo("모델 응답을 해석할 수 없습니다")
+    }
+
+    @Test
+    fun `없는 분석을 조회하면 NotFound 예외가 난다`() {
+        assertThatThrownBy { get.get("nope") }.isInstanceOf(RoomAnalysisException.NotFound::class.java)
+    }
+}
+
+private class FakeRoomAnalysisRepository : RoomAnalysisRepository {
+    private val store = mutableMapOf<String, RoomAnalysis>()
+    override fun save(analysis: RoomAnalysis): RoomAnalysis = analysis.also { store[it.id] = it }
+    override fun findById(id: String): RoomAnalysis? = store[id]
+}
+
+private class FakePhotoStorage : PhotoStoragePort {
+    override fun store(analysisId: String, kind: PhotoKind, photo: PhotoUpload) = "/fake/$analysisId/${kind.fileStem}"
+}
+
+private class FakeJobQueue : AnalysisJobQueuePort {
+    val enqueued = mutableListOf<String>()
+    override fun enqueue(analysisId: String) {
+        enqueued += analysisId
+    }
+}

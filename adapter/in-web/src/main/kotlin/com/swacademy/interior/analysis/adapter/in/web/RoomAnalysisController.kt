@@ -1,0 +1,108 @@
+package com.swacademy.interior.analysis.adapter.`in`.web
+
+import com.swacademy.interior.analysis.application.port.`in`.GetRoomAnalysisUseCase
+import com.swacademy.interior.analysis.application.port.`in`.PhotoUpload
+import com.swacademy.interior.analysis.application.port.`in`.RecordRoomAnalysisResultUseCase
+import com.swacademy.interior.analysis.application.port.`in`.RequestRoomAnalysisCommand
+import com.swacademy.interior.analysis.application.port.`in`.RequestRoomAnalysisUseCase
+import com.swacademy.interior.analysis.domain.RoomAnalysis
+import com.swacademy.interior.analysis.domain.RoomProfile
+import jakarta.validation.Valid
+import jakarta.validation.constraints.NotBlank
+import org.springframework.http.MediaType
+import org.springframework.http.ResponseEntity
+import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PathVariable
+import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.RequestBody
+import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RequestPart
+import org.springframework.web.bind.annotation.RestController
+import org.springframework.web.multipart.MultipartFile
+import java.net.URI
+import java.time.Instant
+
+/** 사용자용: 공간 사진 분석 요청과 상태 조회 */
+@RestController
+@RequestMapping("/api/v1/room-analyses")
+class RoomAnalysisController(
+    private val requestRoomAnalysis: RequestRoomAnalysisUseCase,
+    private val getRoomAnalysis: GetRoomAnalysisUseCase,
+) {
+    /** 분석은 워커가 비동기로 처리하므로 202 Accepted와 조회 주소(Location)를 돌려준다 */
+    @PostMapping(consumes = [MediaType.MULTIPART_FORM_DATA_VALUE])
+    fun request(
+        @RequestPart("roomPhoto") roomPhoto: MultipartFile,
+        @RequestPart("moodPhoto", required = false) moodPhoto: MultipartFile?,
+    ): ResponseEntity<RoomAnalysisResponse> {
+        val analysis = requestRoomAnalysis.request(
+            RequestRoomAnalysisCommand(roomPhoto = roomPhoto.toUpload(), moodPhoto = moodPhoto?.toUpload())
+        )
+        return ResponseEntity.accepted()
+            .location(URI.create("/api/v1/room-analyses/${analysis.id}"))
+            .body(analysis.toResponse())
+    }
+
+    @GetMapping("/{analysisId}")
+    fun get(@PathVariable analysisId: String): RoomAnalysisResponse = getRoomAnalysis.get(analysisId).toResponse()
+
+    private fun MultipartFile.toUpload() = PhotoUpload(originalFilename, contentType, bytes)
+}
+
+/**
+ * 워커용 내부 API: 분석 시작·완료·실패 알림.
+ * 상태 변경을 백엔드 한 곳(도메인 메서드)으로 모으기 위해, 워커는 DB에 직접 쓰지 않고 이 API를 호출한다.
+ * 운영에서는 외부에 열지 않는다 (내부망 또는 토큰 인증 필요).
+ */
+@RestController
+@RequestMapping("/internal/room-analyses")
+class RoomAnalysisWorkerController(
+    private val recordResult: RecordRoomAnalysisResultUseCase,
+) {
+    @PostMapping("/{analysisId}/processing")
+    fun processing(@PathVariable analysisId: String): ResponseEntity<Unit> {
+        recordResult.markProcessing(analysisId)
+        return ResponseEntity.noContent().build()
+    }
+
+    @PostMapping("/{analysisId}/result")
+    fun result(@PathVariable analysisId: String, @RequestBody profile: RoomProfileRequest): ResponseEntity<Unit> {
+        recordResult.complete(analysisId, profile.toDomain())
+        return ResponseEntity.noContent().build()
+    }
+
+    @PostMapping("/{analysisId}/failure")
+    fun failure(@PathVariable analysisId: String, @Valid @RequestBody body: FailureRequest): ResponseEntity<Unit> {
+        recordResult.fail(analysisId, body.reason)
+        return ResponseEntity.noContent().build()
+    }
+}
+
+data class RoomProfileRequest(
+    val styles: Set<String> = emptySet(),
+    val colors: Set<String> = emptySet(),
+    val finishes: Set<String> = emptySet(),
+    val materials: Set<String> = emptySet(),
+) {
+    fun toDomain() = RoomProfile(styles, colors, finishes, materials)
+}
+
+data class FailureRequest(@field:NotBlank val reason: String)
+
+data class RoomAnalysisResponse(
+    val analysisId: String,
+    val status: String,
+    val profile: RoomProfile?,
+    val failureReason: String?,
+    val requestedAt: Instant,
+    val completedAt: Instant?,
+)
+
+fun RoomAnalysis.toResponse() = RoomAnalysisResponse(
+    analysisId = id,
+    status = status.name,
+    profile = profile(),
+    failureReason = failureReason,
+    requestedAt = requestedAt,
+    completedAt = completedAt,
+)

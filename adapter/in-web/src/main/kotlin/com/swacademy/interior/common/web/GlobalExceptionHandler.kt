@@ -1,11 +1,14 @@
 package com.swacademy.interior.common.web
 
+import com.swacademy.interior.analysis.domain.RoomAnalysisException
 import com.swacademy.interior.recommendation.domain.RecommendationException
 import org.slf4j.LoggerFactory
 import org.springframework.http.ProblemDetail
 import org.springframework.web.bind.MethodArgumentNotValidException
 import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.RestControllerAdvice
+import org.springframework.web.multipart.MaxUploadSizeExceededException
+import org.springframework.web.multipart.support.MissingServletRequestPartException
 
 /**
  * 모든 에러를 RFC 7807 ProblemDetail 형식으로 응답한다.
@@ -21,7 +24,24 @@ class GlobalExceptionHandler {
         is RecommendationException.NoComplementCategory -> problem(ErrorCode.NO_COMPLEMENT_CATEGORY, e.message)
     }
 
-    @ExceptionHandler(MethodArgumentNotValidException::class, IllegalArgumentException::class)
+    @ExceptionHandler(RoomAnalysisException::class)
+    fun handleRoomAnalysis(e: RoomAnalysisException): ProblemDetail = when (e) {
+        is RoomAnalysisException.NotFound -> problem(ErrorCode.ANALYSIS_NOT_FOUND, e.message)
+        is RoomAnalysisException.InvalidPhoto -> problem(ErrorCode.INVALID_PHOTO, e.message)
+    }
+
+    /** 도메인의 상태 전환 규칙 위반 (예: 이미 완료된 분석을 다시 완료) */
+    @ExceptionHandler(IllegalStateException::class)
+    fun handleInvalidState(e: IllegalStateException): ProblemDetail = problem(ErrorCode.INVALID_STATE, e.message)
+
+    @ExceptionHandler(MaxUploadSizeExceededException::class)
+    fun handleTooLarge(e: MaxUploadSizeExceededException): ProblemDetail = problem(ErrorCode.PAYLOAD_TOO_LARGE, null)
+
+    @ExceptionHandler(
+        MethodArgumentNotValidException::class,
+        MissingServletRequestPartException::class,
+        IllegalArgumentException::class,
+    )
     fun handleInvalid(e: Exception): ProblemDetail = problem(ErrorCode.INVALID_REQUEST, e.message)
 
     @ExceptionHandler(Exception::class)

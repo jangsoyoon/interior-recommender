@@ -7,12 +7,22 @@ spring:
   mvc:
     problemdetails:
       enabled: true
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 21MB  # 공간 사진 + 분위기 사진
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5433/interior}
     username: ${DB_USERNAME:interior}
     password: ${DB_PASSWORD}  # 값은 .env 또는 환경 변수로만 넣는다 (저장소에 커밋 금지)
+  jpa:
+    open-in-view: false
   flyway:
     enabled: true             # adapter/out-persistence 의 db/migration 으로 테이블 생성
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6380}
 
 interior:
   seed:
@@ -22,6 +32,9 @@ interior:
     # 같은 폴더의 image_emb.f32, image_emb_ids.txt 를 메모리에 올린다. 비우면 이미지 유사도 없이 추천
     dir: ${INTERIOR_EMBEDDING_DIR:}
     dim: 512
+  photo-storage:
+    # 업로드 사진 저장 폴더. 파이썬 워커도 같은 경로를 읽는다
+    root: ${INTERIOR_PHOTO_DIR:./data/photos}
 
 management:
   endpoints:

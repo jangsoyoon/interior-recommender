@@ -1,5 +1,6 @@
 # 로컬 개발용 의존 서비스. 비밀번호는 같은 폴더의 .env 파일에 직접 넣는다 (.env는 커밋하지 않음).
 #   POSTGRES_PASSWORD=...
+# 다른 프로젝트 컨테이너와 포트가 겹치지 않게 5433, 6380을 쓴다.
 services:
   postgres:
     image: pgvector/pgvector:pg16      # 나중에 이미지 벡터 검색(pgvector)으로 옮길 수 있게
@@ -8,7 +9,7 @@ services:
       POSTGRES_USER: interior
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?.env에 POSTGRES_PASSWORD를 설정하세요}
     ports:
-      - "5433:5432"                    # 다른 프로젝트 PostgreSQL(5432)과 겹치지 않게
+      - "5433:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -16,10 +17,10 @@ services:
       interval: 5s
       retries: 10
 
-  redis:                                # 4단계: 사진 분석 작업 큐(Redis Streams)
+  redis:                                # 공간 사진 분석 작업 큐 (Redis Streams)
     image: redis:7
     ports:
-      - "6379:6379"
+      - "6380:6379"
 
 volumes:
   pgdata:

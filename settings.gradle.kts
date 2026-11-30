@@ -8,5 +8,7 @@ include(
     ":adapter:in-web",
     ":adapter:out-persistence",
     ":adapter:out-embedding",
+    ":adapter:out-storage",
+    ":adapter:out-queue",
     ":bootstrap",
 )

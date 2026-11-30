@@ -8,8 +8,13 @@ import org.springframework.http.HttpStatus
  */
 enum class ErrorCode(val code: String, val status: HttpStatus, val title: String) {
     INVALID_REQUEST("COMMON-400", HttpStatus.BAD_REQUEST, "요청 값이 올바르지 않습니다"),
+    INVALID_STATE("COMMON-409", HttpStatus.CONFLICT, "지금 상태에서는 처리할 수 없는 요청입니다"),
+    PAYLOAD_TOO_LARGE("COMMON-413", HttpStatus.CONTENT_TOO_LARGE, "업로드 크기가 너무 큽니다"),
     INTERNAL_ERROR("COMMON-500", HttpStatus.INTERNAL_SERVER_ERROR, "서버 오류가 발생했습니다"),
 
     PRODUCT_NOT_FOUND("REC-404-001", HttpStatus.NOT_FOUND, "상품을 찾을 수 없습니다"),
     NO_COMPLEMENT_CATEGORY("REC-422-001", HttpStatus.UNPROCESSABLE_ENTITY, "함께 추천할 품목이 없습니다"),
+
+    ANALYSIS_NOT_FOUND("ANA-404-001", HttpStatus.NOT_FOUND, "분석을 찾을 수 없습니다"),
+    INVALID_PHOTO("ANA-400-001", HttpStatus.BAD_REQUEST, "사진을 처리할 수 없습니다"),
 }

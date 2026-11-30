@@ -1,0 +1,32 @@
+package com.swacademy.interior.analysis.application.port.`in`
+
+import com.swacademy.interior.analysis.domain.RoomAnalysis
+import com.swacademy.interior.analysis.domain.RoomProfile
+
+/** 공간 사진(필수)과 분위기 사진(선택)을 받아 분석 작업을 등록한다. 분석은 워커가 비동기로 처리한다. */
+interface RequestRoomAnalysisUseCase {
+    fun request(command: RequestRoomAnalysisCommand): RoomAnalysis
+}
+
+data class RequestRoomAnalysisCommand(
+    val roomPhoto: PhotoUpload,
+    val moodPhoto: PhotoUpload? = null,
+)
+
+/** 업로드된 사진. 웹 계층의 MultipartFile에 의존하지 않도록 바이트와 메타데이터만 담는다. */
+class PhotoUpload(
+    val originalFilename: String?,
+    val contentType: String?,
+    val bytes: ByteArray,
+)
+
+interface GetRoomAnalysisUseCase {
+    fun get(analysisId: String): RoomAnalysis
+}
+
+/** 워커가 분석 시작·완료·실패를 알린다 (내부 API로 호출). 상태 변경은 도메인 메서드로만 한다. */
+interface RecordRoomAnalysisResultUseCase {
+    fun markProcessing(analysisId: String)
+    fun complete(analysisId: String, profile: RoomProfile)
+    fun fail(analysisId: String, reason: String)
+}
