@@ -58,4 +58,11 @@ data class ProductAttributes(
 
     /** 겹치는 큰 색상 이름들 (추천 이유 표시용) */
     fun sharedBaseColors(other: ProductAttributes): Set<String> = baseColors intersect other.baseColors
+
+    /**
+     * 이 큰 색상이 상품에서 차지하는 비중 (단색이면 1.0, 투톤 중 하나면 0.5, 없으면 0.0).
+     * "이 색 이불"을 찾을 때 단색 상품을 앞세우는 데 쓴다
+     */
+    fun shareOfBaseColor(color: String): Double =
+        if (color in baseColors) 1.0 / baseColors.size else 0.0
 }

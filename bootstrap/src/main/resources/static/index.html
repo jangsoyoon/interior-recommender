@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>어울림 추천 · 식사 공간</title>
+<title>어울림 추천</title>
 <style>
   :root {
     --bg: #f6f5f2; --surface: #ffffff; --text: #222; --muted: #6b6b6b; --line: #e3e0da;
@@ -57,6 +57,10 @@
   .room-preview { width: 180px; height: 120px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
   .anchor-box { display: flex; gap: 14px; align-items: center; }
   .anchor-box img { width: 110px; height: 90px; object-fit: contain; background: #fff; border-radius: 8px; border: 1px solid var(--line); }
+  .palette-head { display: flex; gap: 10px; align-items: center; margin-top: 18px; }
+  .swatch { width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--line); flex: none; }
+  .palette-role { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--room-soft); color: var(--room); }
+  .palette-reason { font-size: 13px; color: var(--muted); }
 </style>
 </head>
 <body>
@@ -93,6 +97,15 @@
       <div class="muted">하나를 고르면, 그 상품과 이 공간에 함께 어울리는 다른 품목을 추천해요.</div>
       <div id="roomPicks" class="grid"></div>
     </section>
+    <section id="beddingSection" hidden>
+      <h2>이 방에 어울리는 이불 색</h2>
+      <div class="muted">공간의 색을 보고 톤 맞춤 · 부드러운 대비 · 포인트 세 가지 색을 제안하고, 색마다 그 색의 이불을 보여 드려요.</div>
+      <div id="palette"></div>
+    </section>
+    <section id="decorSection" hidden>
+      <h2>이 방을 더 예쁘게 할 소품</h2>
+      <div id="decorRows"></div>
+    </section>
   </div>
 
   <!-- 탭 2: 전체 보기 -->
@@ -126,7 +139,20 @@
 const $ = (id) => document.getElementById(id);
 // 상품명·브랜드 같은 데이터는 화면에 넣기 전에 이스케이프한다
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const state = { tab: "photo", analysisId: null, analysisDone: false, anchor: null, saved: new Set() };
+const state = { tab: "photo", analysisId: null, analysisDone: false, anchor: null, saved: new Set(), categories: [] };
+
+// 색 이름 → 화면에 보여 줄 견본 색
+const SWATCH = {
+  White: "#f7f6f2", Black: "#222", Gray: "#9a9a9a", Silver: "#c4c7cc", Gold: "#c9a227", Brown: "#7b5434",
+  Beige: "#dcc9a8", Blue: "#3d6fb6", Green: "#6b8f5e", Red: "#b23a3a", Pink: "#e4a0b5", Yellow: "#e6c24a",
+  Orange: "#e07b39", Purple: "#7d5aa6", Clear: "transparent",
+  Multicolor: "conic-gradient(#e07b39, #e6c24a, #6b8f5e, #3d6fb6, #7d5aa6, #e07b39)",
+};
+const ROLE_LABEL = { TONAL: "톤 맞춤", SOFT_CONTRAST: "부드러운 대비", ACCENT: "포인트" };
+// 방 꾸미기 소품 줄 (카탈로그에 있는 품목만, 앞에서부터 최대 DECOR_ROWS 줄)
+const DECOR = ["Wall Art", "Area Rugs", "Curtains", "Throw Pillow Covers", "Vases", "Wall Mirrors",
+               "Artificial Plants", "String Lights", "Picture Frames", "Candleholders", "Desk Clocks", "Bookends"];
+const DECOR_ROWS = 6;
 
 // ── 행동 기록: 가명 사용자 ID(브라우저에 보관), 방문마다 세션 ID ──
 const userId = localStorage.getItem("interior.userId") || ("u_" + crypto.randomUUID().slice(0, 12));
@@ -203,6 +229,7 @@ async function analyze() {
   if ($("moodPhoto").files[0]) form.append("moodPhoto", $("moodPhoto").files[0]);
   $("roomPreview").src = URL.createObjectURL(room); $("roomPreview").hidden = false;
   $("roomPickSection").hidden = true; $("resultSection").hidden = true; $("analysisChips").innerHTML = "";
+  $("beddingSection").hidden = true; $("decorSection").hidden = true;
   setStatus("사진을 올리는 중...", "");
   const resp = await fetch("/api/v1/room-analyses", { method: "POST", body: form });
   const body = await resp.json();
@@ -221,6 +248,8 @@ async function poll() {
       .map(v => `<span class="chip room">${esc(v)}</span>`).join("");
     $("roomPickSection").hidden = false;
     loadRoomPicks();
+    loadBedding();
+    loadDecor();
   } else if (a.status === "FAILED") {
     setStatus("분석 실패: " + (a.failureReason || "알 수 없는 오류"), "failed");
   } else {
@@ -238,6 +267,52 @@ async function loadRoomPicks() {
   r.items.forEach((item, i) => $("roomPicks").appendChild(
     productCard(item, { ctx, position: i + 1, surface: "room:" + r.category, selectable: true, onSelect: selectAnchor })
   ));
+  flush();
+}
+
+// ── 탭 1: 이불 색 제안 ──
+async function loadBedding() {
+  const bedding = ["Comforter Sets", "Duvet Cover Sets", "Quilt Sets"].filter(c => state.categories.includes(c));
+  if (!bedding.length) return;  // 침구가 없는 카탈로그 (다이닝만 적재한 경우)
+  const params = new URLSearchParams({ categories: bedding.join(","), limit: 4 });
+  const resp = await fetch(`/api/v1/room-analyses/${state.analysisId}/bedding-colors?` + params);
+  if (!resp.ok) return;
+  const r = await resp.json();
+  const ctx = { recommendationId: r.recommendationId, modelVersion: r.modelVersion, roomApplied: true };
+  $("palette").innerHTML = "";
+  r.palette.forEach(pick => {
+    const head = document.createElement("div"); head.className = "palette-head";
+    head.innerHTML = `<span class="swatch" style="background:${SWATCH[pick.color] || "#ccc"}"></span>
+      <b>${esc(pick.color)}</b><span class="palette-role">${esc(ROLE_LABEL[pick.role] || pick.role)}</span>
+      <span class="palette-reason">${esc(pick.reason)}</span>`;
+    const grid = document.createElement("div"); grid.className = "grid";
+    pick.items.forEach((item, i) => grid.appendChild(
+      productCard(item, { ctx, position: i + 1, surface: "bedding:" + pick.color })));
+    if (!pick.items.length) grid.innerHTML = `<div class="muted">이 색의 이불이 아직 카탈로그에 없어요.</div>`;
+    $("palette").append(head, grid);
+  });
+  $("beddingSection").hidden = false;
+  flush();
+}
+
+// ── 탭 1: 소품 ──
+async function loadDecor() {
+  const cats = DECOR.filter(c => state.categories.includes(c)).slice(0, DECOR_ROWS);
+  if (!cats.length) return;
+  $("decorRows").innerHTML = "";
+  $("decorSection").hidden = false;
+  for (const cat of cats) {
+    const params = new URLSearchParams({ category: cat, limit: 6 });
+    const resp = await fetch(`/api/v1/room-analyses/${state.analysisId}/recommendations?` + params);
+    if (!resp.ok) continue;
+    const r = await resp.json();
+    if (!r.items.length) continue;
+    const ctx = { recommendationId: r.recommendationId, modelVersion: r.modelVersion, roomApplied: true };
+    const title = document.createElement("h3"); title.className = "group-title"; title.textContent = cat;
+    const grid = document.createElement("div"); grid.className = "grid";
+    r.items.forEach((item, i) => grid.appendChild(productCard(item, { ctx, position: i + 1, surface: "decor:" + cat })));
+    $("decorRows").append(title, grid);
+  }
   flush();
 }
 
@@ -284,7 +359,10 @@ async function selectAnchor(p) {
 // ── 시작 ──
 async function init() {
   const cats = await (await fetch("/api/v1/categories/anchors")).json();
-  const options = cats.map(c => `<option ${c === "Tables" ? "selected" : ""}>${esc(c)}</option>`).join("");
+  state.categories = cats;
+  // 방 꾸미기 카탈로그가 있으면 침대부터, 다이닝만 있으면 식탁부터
+  const first = ["Beds", "Tables"].find(c => cats.includes(c)) || cats[0];
+  const options = cats.map(c => `<option ${c === first ? "selected" : ""}>${esc(c)}</option>`).join("");
   $("category").innerHTML = options; $("roomCategory").innerHTML = options;
 }
 $("analyzeBtn").onclick = analyze;
