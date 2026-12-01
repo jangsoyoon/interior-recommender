@@ -18,8 +18,15 @@ class RoomContextBridge(
 ) : RoomContextPort {
 
     /** 없는 분석이면 분석 쪽 NotFound 예외가 그대로 올라가 404로 응답된다 */
-    override fun findCompleted(analysisId: String): RoomContext? =
-        getRoomAnalysis.get(analysisId).profile()?.let {
-            RoomContext(styles = it.styles, colors = it.colors, finishes = it.finishes, materials = it.materials)
-        }
+    override fun findCompleted(analysisId: String): RoomContext? {
+        val analysis = getRoomAnalysis.get(analysisId)
+        val profile = analysis.profile() ?: return null
+        return RoomContext(
+            styles = profile.styles,
+            colors = profile.colors,
+            finishes = profile.finishes,
+            materials = profile.materials,
+            imageEmbedding = analysis.imageEmbedding(),
+        )
+    }
 }

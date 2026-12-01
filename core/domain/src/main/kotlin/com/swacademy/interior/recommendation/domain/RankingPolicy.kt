@@ -36,6 +36,34 @@ object RankingPolicy {
         compareByDescending<Pair<Product, ScoreBreakdown>> { it.second.total() }
             .thenByDescending { it.first.reviewCount }
 
+    /** 한 품목 줄에 같은 브랜드는 최대 이 개수까지 */
+    const val MAX_PER_BRAND = 2
+
+    /**
+     * 다양성: 점수 순서를 지키면서 같은 브랜드는 maxPerBrand개까지만 고른다.
+     * 같은 회사가 등받이만 다른 시리즈를 같은 색으로 여러 모델 팔면, 속성·사진이 거의 같아 상위를 독차지하기 때문.
+     * 다른 브랜드가 모자라서 limit을 못 채우면, 건너뛴 상품으로 점수 순서대로 채운다.
+     * 브랜드가 없는 상품은 제한하지 않는다.
+     *
+     * @param ranked 이미 점수 순으로 정렬된 목록
+     */
+    fun <T> diversifyByBrand(ranked: List<T>, limit: Int, maxPerBrand: Int = MAX_PER_BRAND, product: (T) -> Product): List<T> {
+        val picked = mutableListOf<T>()
+        val skipped = mutableListOf<T>()
+        val perBrand = mutableMapOf<String, Int>()
+        for (item in ranked) {
+            if (picked.size == limit) break
+            val brand = product(item).attributes.brand
+            if (brand == null || perBrand.getOrDefault(brand, 0) < maxPerBrand) {
+                picked += item
+                if (brand != null) perBrand.merge(brand, 1, Int::plus)
+            } else {
+                skipped += item
+            }
+        }
+        return picked + skipped.take(limit - picked.size)
+    }
+
     private fun quantile(values: List<Double>, q: Double): Double {
         val sorted = values.sorted()
         val position = q * (sorted.size - 1)

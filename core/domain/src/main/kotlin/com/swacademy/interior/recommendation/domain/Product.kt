@@ -8,7 +8,7 @@ value class Category(val name: String)
 
 /**
  * 추천 대상 상품.
- * 2단계에서 JPA 엔티티와 통합한다 (jakarta.persistence 어노테이션만 메타데이터로 추가).
+ * 카탈로그는 파이썬 파이프라인 결과를 적재해서 읽기만 하므로 JDBC로 매핑한다.
  */
 class Product(
     val id: ProductId,
@@ -16,8 +16,12 @@ class Product(
     val category: Category,
     val attributes: ProductAttributes,
     val reviewCount: Int,
+    val imageUrl: String? = null,
 ) {
     fun belongsTo(category: Category): Boolean = this.category == category
+
+    /** 이름에 검색어가 들어 있는지 (대소문자 무시) */
+    fun matchesKeyword(keyword: String): Boolean = name.contains(keyword, ignoreCase = true)
 
     override fun equals(other: Any?): Boolean = other is Product && other.id == id
     override fun hashCode(): Int = id.hashCode()

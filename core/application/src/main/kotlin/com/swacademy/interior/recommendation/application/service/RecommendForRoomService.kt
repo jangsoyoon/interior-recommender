@@ -1,0 +1,47 @@
+package com.swacademy.interior.recommendation.application.service
+
+import com.swacademy.interior.recommendation.application.port.`in`.RecommendForRoomCommand
+import com.swacademy.interior.recommendation.application.port.`in`.RecommendForRoomUseCase
+import com.swacademy.interior.recommendation.application.port.`in`.RoomRecommendation
+import com.swacademy.interior.recommendation.application.port.out.ImageSimilarityPort
+import com.swacademy.interior.recommendation.application.port.out.ProductRepository
+import com.swacademy.interior.recommendation.application.port.out.RoomContextPort
+import com.swacademy.interior.recommendation.domain.RankingPolicy
+import com.swacademy.interior.recommendation.domain.RecommendationException
+import com.swacademy.interior.recommendation.domain.RecommendedItem
+import com.swacademy.interior.recommendation.domain.ScoringStrategy
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+
+@Service
+@Transactional(readOnly = true)
+class RecommendForRoomService(
+    private val productRepository: ProductRepository,
+    private val roomContextPort: RoomContextPort,
+    private val imageSimilarityPort: ImageSimilarityPort,
+    private val scoringStrategy: ScoringStrategy,
+) : RecommendForRoomUseCase {
+
+    override fun recommend(command: RecommendForRoomCommand): RoomRecommendation {
+        val room = roomContextPort.findCompleted(command.analysisId)
+            ?: throw RecommendationException.RoomNotReady(command.analysisId)
+
+        val candidates = productRepository.findRecommendableByCategory(command.category)
+        val hiddenGems = RankingPolicy.hiddenGemsAmong(candidates)
+
+        // 공간 사진 벡터가 있으면 상품 사진과의 유사도를 카테고리 안에서 0~1로 정규화해서 쓴다
+        val roomImage = room.imageEmbedding
+            ?.let { imageSimilarityPort.similaritiesTo(it, candidates.map { c -> c.id }) }
+            ?.let(RankingPolicy::normalizeImageSimilarity)
+            .orEmpty()
+
+        val ranked = candidates
+            .map { it to scoringStrategy.scoreForRoom(it, room, roomImage[it.id] ?: 0.0) }
+            .sortedWith(RankingPolicy.byCompatibility)
+
+        val items = RankingPolicy.diversifyByBrand(ranked, command.limit) { it.first }
+            .map { (product, breakdown) -> RecommendedItem(product, breakdown, product.id in hiddenGems) }
+
+        return RoomRecommendation(command.analysisId, command.category, items, scoringStrategy.version)
+    }
+}

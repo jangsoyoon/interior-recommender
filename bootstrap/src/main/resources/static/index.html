@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>어울림 추천 · 식사 공간</title>
+<style>
+  :root {
+    --bg: #f6f5f2; --surface: #ffffff; --text: #222; --muted: #6b6b6b; --line: #e3e0da;
+    --accent: #2b6cb0; --accent-soft: #e8f0fa; --room: #2f855a; --room-soft: #e6f4ec; --gem: #975a16; --gem-soft: #fdf3d8;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #17181a; --surface: #222327; --text: #ececec; --muted: #a0a0a0; --line: #34363b;
+      --accent: #7fb2ec; --accent-soft: #23344a; --room: #6fcf97; --room-soft: #1f3a2b; --gem: #f0c36a; --gem-soft: #3d3220;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; background: var(--bg); color: var(--text); }
+  header { padding: 20px 28px 0; }
+  header h1 { margin: 0; font-size: 22px; }
+  header p { margin: 6px 0 0; color: var(--muted); font-size: 14px; }
+  .tabs { display: flex; gap: 6px; padding: 16px 28px 0; }
+  .tab { padding: 10px 18px; border: 1px solid var(--line); border-bottom: none; border-radius: 10px 10px 0 0; background: var(--bg); color: var(--muted); cursor: pointer; font-size: 14px; }
+  .tab.active { background: var(--surface); color: var(--text); font-weight: 600; }
+  main { padding: 0 28px 60px; max-width: 1280px; }
+  .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 0 14px 14px 14px; padding: 18px 20px; }
+  section { margin-top: 18px; }
+  section:first-child { margin-top: 0; }
+  section.box { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; margin-top: 16px; }
+  h2 { font-size: 16px; margin: 0 0 12px; }
+  h2 .step { display: inline-block; width: 24px; height: 24px; line-height: 24px; text-align: center; border-radius: 50%; background: var(--accent); color: var(--surface); font-size: 13px; margin-right: 8px; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  input[type=text], select { padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); font-size: 14px; }
+  input[type=text] { min-width: 260px; }
+  button { padding: 9px 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); cursor: pointer; font-size: 14px; }
+  button.primary { background: var(--accent); color: var(--surface); border-color: var(--accent); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; margin-top: 12px; }
+  .card { border: 1px solid var(--line); border-radius: 10px; padding: 8px; background: var(--surface); cursor: pointer; position: relative; }
+  .card.selected { outline: 3px solid var(--accent); }
+  .card img { width: 100%; height: 140px; object-fit: contain; background: #fff; border-radius: 6px; }
+  .card .name { font-size: 12px; line-height: 1.35; height: 32px; overflow: hidden; margin-top: 6px; }
+  .card .meta { font-size: 11px; color: var(--muted); margin-top: 4px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+  .chip { font-size: 10.5px; padding: 2px 6px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); }
+  .chip.room { background: var(--room-soft); color: var(--room); }
+  .badge { position: absolute; top: 12px; left: 12px; font-size: 10.5px; padding: 2px 7px; border-radius: 999px; background: var(--gem-soft); color: var(--gem); }
+  .score { font-weight: 600; font-size: 13px; margin-top: 4px; }
+  .actions { display: flex; gap: 6px; margin-top: 8px; }
+  .actions button { flex: 1; padding: 5px 0; font-size: 12px; }
+  .actions button.saved { background: var(--room-soft); color: var(--room); border-color: var(--room); }
+  .status { font-size: 13px; color: var(--muted); }
+  .status.done { color: var(--room); }
+  .status.failed { color: #c53030; }
+  .group-title { font-size: 15px; margin: 22px 0 0; }
+  .muted { color: var(--muted); font-size: 12px; }
+  .room-preview { width: 180px; height: 120px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
+  .anchor-box { display: flex; gap: 14px; align-items: center; }
+  .anchor-box img { width: 110px; height: 90px; object-fit: contain; background: #fff; border-radius: 8px; border: 1px solid var(--line); }
+</style>
+</head>
+<body>
+<header>
+  <h1>어울림 추천</h1>
+  <p>내 공간 사진으로 시작하거나, 전체 상품에서 골라 어울리는 가구·소품을 품목별로 추천받아요.</p>
+</header>
+
+<div class="tabs">
+  <button class="tab active" data-tab="photo">사진으로 시작</button>
+  <button class="tab" data-tab="browse">전체 보기</button>
+</div>
+
+<main>
+  <!-- 탭 1: 사진으로 시작 -->
+  <div class="panel" id="tab-photo">
+    <section>
+      <h2><span class="step">1</span>내 공간 사진 올리기</h2>
+      <div class="row">
+        <label>공간 사진 <input id="roomPhoto" type="file" accept="image/jpeg,image/png,image/webp"></label>
+        <label>원하는 분위기 사진 (선택) <input id="moodPhoto" type="file" accept="image/jpeg,image/png,image/webp"></label>
+        <button id="analyzeBtn" class="primary">분석하기</button>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <img id="roomPreview" class="room-preview" hidden alt="">
+        <div>
+          <div id="analysisStatus" class="status">사진의 스타일·색·소재를 분석해서, 이 공간에 어울리는 가구부터 보여 드려요.</div>
+          <div id="analysisChips" class="chips"></div>
+        </div>
+      </div>
+    </section>
+    <section id="roomPickSection" hidden>
+      <h2><span class="step">2</span>이 공간에 어울리는 <select id="roomCategory"></select></h2>
+      <div class="muted">하나를 고르면, 그 상품과 이 공간에 함께 어울리는 다른 품목을 추천해요.</div>
+      <div id="roomPicks" class="grid"></div>
+    </section>
+  </div>
+
+  <!-- 탭 2: 전체 보기 -->
+  <div class="panel" id="tab-browse" hidden>
+    <section>
+      <h2><span class="step">1</span>기준 상품 고르기</h2>
+      <div class="row">
+        <select id="category"></select>
+        <input id="query" type="text" placeholder="이름으로 검색 (예: oak, round, farmhouse)">
+        <button id="searchBtn">검색</button>
+      </div>
+      <div id="searchResults" class="grid"></div>
+    </section>
+  </div>
+
+  <!-- 공통: 선택한 기준 상품과 추천 결과 -->
+  <section class="box" id="resultSection" hidden>
+    <div class="anchor-box">
+      <img id="anchorImg" alt="">
+      <div>
+        <div class="muted">선택한 상품</div>
+        <div id="anchorName"></div>
+        <div id="recommendInfo" class="muted" style="margin-top:4px"></div>
+      </div>
+    </div>
+    <div id="results"></div>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+// 상품명·브랜드 같은 데이터는 화면에 넣기 전에 이스케이프한다
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const state = { tab: "photo", analysisId: null, analysisDone: false, anchor: null, saved: new Set() };
+
+// ── 행동 기록: 가명 사용자 ID(브라우저에 보관), 방문마다 세션 ID ──
+const userId = localStorage.getItem("interior.userId") || ("u_" + crypto.randomUUID().slice(0, 12));
+localStorage.setItem("interior.userId", userId);
+const sessionId = "s_" + crypto.randomUUID().slice(0, 12);
+let queue = [];
+
+/** ctx = { recommendationId, modelVersion, anchorItemId, roomApplied, surfacePrefix } */
+function track(ctx, type, item, position, surface) {
+  queue.push({
+    eventId: crypto.randomUUID(), eventType: type, occurredAt: new Date().toISOString(),
+    userId, sessionId, recommendationId: ctx.recommendationId, itemId: item.itemId,
+    anchorItemId: ctx.anchorItemId || null, position, surface, modelVersion: ctx.modelVersion,
+    context: { roomApplied: String(ctx.roomApplied), flow: state.tab },
+  });
+  if (queue.length >= 50) flush();
+}
+function flush(useBeacon = false) {
+  if (!queue.length) return;
+  const body = JSON.stringify({ events: queue.splice(0, 200) });
+  if (useBeacon && navigator.sendBeacon) navigator.sendBeacon("/api/v1/events", new Blob([body], { type: "application/json" }));
+  else fetch("/api/v1/events", { method: "POST", headers: { "Content-Type": "application/json" }, body }).catch(() => {});
+}
+setInterval(flush, 3000);
+addEventListener("pagehide", () => flush(true));
+
+// ── 탭 ──
+document.querySelectorAll(".tab").forEach(t => t.onclick = () => {
+  state.tab = t.dataset.tab;
+  document.querySelectorAll(".tab").forEach(x => x.classList.toggle("active", x === t));
+  $("tab-photo").hidden = state.tab !== "photo";
+  $("tab-browse").hidden = state.tab !== "browse";
+  $("resultSection").hidden = true; state.anchor = null;
+  if (state.tab === "browse" && !$("searchResults").children.length) search();
+});
+
+// ── 공통: 상품 카드 ──
+function productCard(item, { ctx, position, surface, selectable, onSelect }) {
+  const el = document.createElement("div");
+  el.className = "card" + (state.anchor?.itemId === item.itemId ? " selected" : "");
+  const reasons = item.reasons || [];
+  el.innerHTML = `${item.hiddenGem ? `<span class="badge">숨은 상품</span>` : ""}
+    <img src="${esc(item.imageUrl)}" loading="lazy" alt="">
+    <div class="name"></div>
+    ${item.score !== undefined ? `<div class="score">어울림 ${item.score.toFixed(1)}</div>` : ""}
+    <div class="meta">리뷰 ${item.reviewCount}${item.styles ? " · " + esc([...item.styles].join("/") || "스타일 미상") : ""}</div>
+    <div class="chips">${reasons.map(x => `<span class="chip ${x.startsWith("공간") ? "room" : ""}">${esc(x)}</span>`).join("")}</div>
+    ${selectable ? "" : `<div class="actions"><button data-a="open">자세히</button><button data-a="save">${state.saved.has(item.itemId) ? "저장됨" : "저장"}</button></div>`}`;
+  el.querySelector(".name").textContent = item.name;
+  if (selectable) {
+    el.onclick = () => { if (ctx) track(ctx, "click", item, position, surface); onSelect(item); };
+  } else {
+    if (state.saved.has(item.itemId)) el.querySelector('[data-a="save"]').classList.add("saved");
+    el.querySelector('[data-a="open"]').onclick = () => {
+      track(ctx, "click", item, position, surface);
+      window.open("https://www.amazon.com/dp/" + item.itemId, "_blank", "noopener");
+    };
+    el.querySelector('[data-a="save"]').onclick = (e) => {
+      if (state.saved.has(item.itemId)) return;
+      state.saved.add(item.itemId); track(ctx, "save", item, position, surface);
+      e.target.textContent = "저장됨"; e.target.classList.add("saved");
+    };
+  }
+  if (ctx) track(ctx, "impression", item, position, surface);
+  return el;
+}
+
+// ── 탭 1: 사진으로 시작 ──
+async function analyze() {
+  const room = $("roomPhoto").files[0];
+  if (!room) { alert("공간 사진을 골라 주세요."); return; }
+  const form = new FormData();
+  form.append("roomPhoto", room);
+  if ($("moodPhoto").files[0]) form.append("moodPhoto", $("moodPhoto").files[0]);
+  $("roomPreview").src = URL.createObjectURL(room); $("roomPreview").hidden = false;
+  $("roomPickSection").hidden = true; $("resultSection").hidden = true; $("analysisChips").innerHTML = "";
+  setStatus("사진을 올리는 중...", "");
+  const resp = await fetch("/api/v1/room-analyses", { method: "POST", body: form });
+  const body = await resp.json();
+  if (!resp.ok) { setStatus(body.detail || "업로드에 실패했어요.", "failed"); return; }
+  state.analysisId = body.analysisId; state.analysisDone = false;
+  poll();
+}
+
+async function poll() {
+  const a = await (await fetch("/api/v1/room-analyses/" + state.analysisId)).json();
+  if (a.status === "DONE") {
+    state.analysisDone = true;
+    setStatus("공간 분석 완료", "done");
+    const p = a.profile;
+    $("analysisChips").innerHTML = [...p.styles, ...p.colors, ...p.finishes, ...p.materials]
+      .map(v => `<span class="chip room">${esc(v)}</span>`).join("");
+    $("roomPickSection").hidden = false;
+    loadRoomPicks();
+  } else if (a.status === "FAILED") {
+    setStatus("분석 실패: " + (a.failureReason || "알 수 없는 오류"), "failed");
+  } else {
+    setStatus(a.status === "PROCESSING" ? "공간을 분석하는 중..." : "분석 대기 중... (워커가 켜져 있어야 해요)", "");
+    setTimeout(poll, 2000);
+  }
+}
+function setStatus(text, cls) { $("analysisStatus").textContent = text; $("analysisStatus").className = "status " + cls; }
+
+async function loadRoomPicks() {
+  const params = new URLSearchParams({ category: $("roomCategory").value, limit: 12 });
+  const r = await (await fetch(`/api/v1/room-analyses/${state.analysisId}/recommendations?` + params)).json();
+  const ctx = { recommendationId: r.recommendationId, modelVersion: r.modelVersion, roomApplied: true };
+  $("roomPicks").innerHTML = "";
+  r.items.forEach((item, i) => $("roomPicks").appendChild(
+    productCard(item, { ctx, position: i + 1, surface: "room:" + r.category, selectable: true, onSelect: selectAnchor })
+  ));
+  flush();
+}
+
+// ── 탭 2: 전체 보기 ──
+async function search() {
+  const params = new URLSearchParams({ category: $("category").value, limit: 24 });
+  if ($("query").value.trim()) params.set("query", $("query").value.trim());
+  const items = await (await fetch("/api/v1/products?" + params)).json();
+  $("searchResults").innerHTML = "";
+  items.forEach(p => $("searchResults").appendChild(productCard(p, { selectable: true, onSelect: selectAnchor })));
+  if (!items.length) $("searchResults").innerHTML = `<div class="muted">검색 결과가 없어요.</div>`;
+}
+
+// ── 공통: 기준 상품을 고르면 바로 추천 ──
+async function selectAnchor(p) {
+  state.anchor = p;
+  document.querySelectorAll(".card.selected").forEach(c => c.classList.remove("selected"));
+  $("resultSection").hidden = false;
+  $("anchorImg").src = p.imageUrl || "";
+  $("anchorName").textContent = p.name;
+  $("recommendInfo").textContent = "추천을 계산하는 중...";
+  $("results").innerHTML = "";
+  $("resultSection").scrollIntoView({ behavior: "smooth" });
+
+  const body = { anchorItemId: p.itemId, topN: 6 };
+  if (state.tab === "photo" && state.analysisDone) body.analysisId = state.analysisId;
+  const resp = await fetch("/api/v1/recommendations", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  });
+  const r = await resp.json();
+  if (!resp.ok) { $("recommendInfo").textContent = r.detail || "추천에 실패했어요."; return; }
+  $("recommendInfo").textContent = (r.roomApplied ? "내 공간 반영 · " : "") + `규칙 ${r.modelVersion}`;
+
+  const ctx = { recommendationId: r.recommendationId, modelVersion: r.modelVersion, anchorItemId: r.anchor.itemId, roomApplied: r.roomApplied };
+  r.groups.forEach(g => {
+    const title = document.createElement("h3"); title.className = "group-title"; title.textContent = g.category;
+    const grid = document.createElement("div"); grid.className = "grid";
+    g.items.forEach((item, i) => grid.appendChild(productCard(item, { ctx, position: i + 1, surface: g.category })));
+    $("results").append(title, grid);
+  });
+  flush();
+}
+
+// ── 시작 ──
+async function init() {
+  const cats = await (await fetch("/api/v1/categories/anchors")).json();
+  const options = cats.map(c => `<option ${c === "Tables" ? "selected" : ""}>${esc(c)}</option>`).join("");
+  $("category").innerHTML = options; $("roomCategory").innerHTML = options;
+}
+$("analyzeBtn").onclick = analyze;
+$("roomCategory").onchange = loadRoomPicks;
+$("searchBtn").onclick = search;
+$("query").onkeydown = (e) => { if (e.key === "Enter") search(); };
+$("category").onchange = search;
+init();
+</script>
+</body>
+</html>

@@ -27,6 +27,8 @@ interface GetRoomAnalysisUseCase {
 /** 워커가 분석 시작·완료·실패를 알린다 (내부 API로 호출). 상태 변경은 도메인 메서드로만 한다. */
 interface RecordRoomAnalysisResultUseCase {
     fun markProcessing(analysisId: String)
-    fun complete(analysisId: String, profile: RoomProfile)
+
+    /** @param embedding 공간 사진의 CLIP 벡터 (상품 이미지 임베딩과 같은 모델). 없으면 속성만 저장 */
+    fun complete(analysisId: String, profile: RoomProfile, embedding: FloatArray? = null)
     fun fail(analysisId: String, reason: String)
 }

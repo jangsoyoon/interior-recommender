@@ -2,9 +2,11 @@ package com.swacademy.interior.recommendation.application.fake
 
 import com.swacademy.interior.recommendation.application.port.out.ComplementCategoryRepository
 import com.swacademy.interior.recommendation.application.port.out.ImageSimilarityPort
+import com.swacademy.interior.recommendation.application.port.out.InteractionEventRepository
 import com.swacademy.interior.recommendation.application.port.out.ProductRepository
 import com.swacademy.interior.recommendation.application.port.out.RoomContextPort
 import com.swacademy.interior.recommendation.domain.Category
+import com.swacademy.interior.recommendation.domain.InteractionEvent
 import com.swacademy.interior.recommendation.domain.Product
 import com.swacademy.interior.recommendation.domain.ProductId
 import com.swacademy.interior.recommendation.domain.RoomContext
@@ -18,12 +20,28 @@ class FakeProductRepository : ProductRepository {
 
     override fun findRecommendableByCategory(category: Category): List<Product> =
         store.values.filter { it.belongsTo(category) }
+
+    override fun searchByKeyword(keyword: String?, category: Category?, limit: Int): List<Product> =
+        store.values
+            .filter { category == null || it.belongsTo(category) }
+            .filter { keyword == null || it.matchesKeyword(keyword) }
+            .sortedByDescending { it.reviewCount }
+            .take(limit)
 }
 
 class FakeComplementCategoryRepository(
     private val table: Map<Category, List<Category>>,
 ) : ComplementCategoryRepository {
     override fun targetsOf(anchorCategory: Category): List<Category> = table[anchorCategory].orEmpty()
+
+    override fun anchorCategories(): List<Category> = table.keys.sortedBy { it.name }
+}
+
+class FakeInteractionEventRepository : InteractionEventRepository {
+    val saved = linkedMapOf<String, InteractionEvent>()
+
+    override fun appendAll(events: List<InteractionEvent>): Int =
+        events.count { saved.putIfAbsent(it.eventId, it) == null }
 }
 
 class FakeImageSimilarityPort : ImageSimilarityPort {
@@ -39,6 +57,16 @@ class FakeImageSimilarityPort : ImageSimilarityPort {
 
     override fun similarities(anchorId: ProductId, candidateIds: List<ProductId>): Map<ProductId, Double> =
         candidateIds.mapNotNull { id -> sims[anchorId to id]?.let { id to it } }.toMap()
+
+    private val vectorSims = mutableMapOf<ProductId, Double>()
+
+    /** 공간 사진 벡터와 후보의 유사도를 미리 정해 둔다 (벡터 내용과 상관없이) */
+    fun registerRoomSimilarity(candidate: Product, similarity: Double) {
+        vectorSims[candidate.id] = similarity
+    }
+
+    override fun similaritiesTo(vector: FloatArray, candidateIds: List<ProductId>): Map<ProductId, Double> =
+        candidateIds.mapNotNull { id -> vectorSims[id]?.let { id to it } }.toMap()
 }
 
 /** 분석 번호 → 공간 속성. 등록만 하고 완료 안 한 분석은 null */

@@ -40,7 +40,7 @@ class RecommendCompatibleItemsService(
         val room = command.analysisId?.let { roomContextPort.findCompleted(it) }
 
         val groups = targets.mapNotNull { recommendWithin(anchor, it, command.topN, room) }
-        return Recommendation(anchor, groups, roomApplied = room != null)
+        return Recommendation(anchor, groups, roomApplied = room != null, modelVersion = scoringStrategy.version)
     }
 
     /** 카테고리 하나 안에서: 후보 → 이미지 유사도 정규화 → 어울림 점수(+ 공간) → 정렬 → 상위 topN */
@@ -54,10 +54,12 @@ class RecommendCompatibleItemsService(
         )
         val hiddenGems = RankingPolicy.hiddenGemsAmong(candidates)
 
-        val items = candidates
+        val ranked = candidates
             .map { it to scoringStrategy.score(anchor, it, imageSimilarity[it.id] ?: 0.0, room) }
             .sortedWith(RankingPolicy.byCompatibility)
-            .take(topN)
+
+        // 같은 브랜드의 거의 같은 시리즈가 줄을 독차지하지 않게 브랜드당 최대 2개
+        val items = RankingPolicy.diversifyByBrand(ranked, topN) { it.first }
             .map { (product, breakdown) -> RecommendedItem(product, breakdown, product.id in hiddenGems) }
 
         return CategoryRecommendation(category, items)

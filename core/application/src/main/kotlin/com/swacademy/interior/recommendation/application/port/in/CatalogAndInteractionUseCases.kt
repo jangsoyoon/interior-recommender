@@ -1,0 +1,30 @@
+package com.swacademy.interior.recommendation.application.port.`in`
+
+import com.swacademy.interior.recommendation.domain.Category
+import com.swacademy.interior.recommendation.domain.InteractionEvent
+import com.swacademy.interior.recommendation.domain.Product
+
+/** 화면에서 기준 상품을 고르기 위한 카탈로그 조회 */
+interface BrowseCatalogUseCase {
+    fun search(query: SearchProductsQuery): List<Product>
+
+    /** 기준 상품으로 고를 수 있는 품목 목록 (식탁, 의자, 식기 ...) */
+    fun anchorCategories(): List<Category>
+}
+
+data class SearchProductsQuery(
+    val keyword: String? = null,
+    val category: Category? = null,
+    val limit: Int = 20,
+) {
+    init {
+        require(limit in 1..100) { "limit은 1~100 사이여야 합니다" }
+        require(keyword == null || keyword.length <= 100) { "검색어가 너무 깁니다" }
+    }
+}
+
+/** 추천에 대한 사용자 행동(노출·클릭·저장)을 기록한다. 재학습 고리의 시작점 */
+interface RecordInteractionsUseCase {
+    /** @return 새로 저장된 개수 (이미 받은 eventId는 다시 저장하지 않음) */
+    fun record(events: List<InteractionEvent>): Int
+}

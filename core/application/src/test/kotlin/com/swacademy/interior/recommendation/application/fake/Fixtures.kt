@@ -19,10 +19,11 @@ fun product(
     styles: Set<String> = setOf("Traditional"),
     colors: Set<Color> = emptySet(),
     reviewCount: Int = 1,
+    brand: String? = null,
 ) = Product(
     id = ProductId(id),
     name = "product-$id",
     category = category,
-    attributes = ProductAttributes(styles = styles, colors = colors, materials = setOf("Wood")),
+    attributes = ProductAttributes(styles = styles, colors = colors, materials = setOf("Wood"), brand = brand),
     reviewCount = reviewCount,
 )

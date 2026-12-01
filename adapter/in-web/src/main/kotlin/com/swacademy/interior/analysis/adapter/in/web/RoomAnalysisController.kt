@@ -67,7 +67,7 @@ class RoomAnalysisWorkerController(
 
     @PostMapping("/{analysisId}/result")
     fun result(@PathVariable analysisId: String, @RequestBody profile: RoomProfileRequest): ResponseEntity<Unit> {
-        recordResult.complete(analysisId, profile.toDomain())
+        recordResult.complete(analysisId, profile.toDomain(), profile.embedding?.toFloatArray())
         return ResponseEntity.noContent().build()
     }
 
@@ -83,6 +83,8 @@ data class RoomProfileRequest(
     val colors: Set<String> = emptySet(),
     val finishes: Set<String> = emptySet(),
     val materials: Set<String> = emptySet(),
+    /** 공간 사진의 CLIP 벡터 (선택). 상품 이미지 임베딩과 같은 모델·차원 */
+    val embedding: List<Float>? = null,
 ) {
     fun toDomain() = RoomProfile(styles, colors, finishes, materials)
 }

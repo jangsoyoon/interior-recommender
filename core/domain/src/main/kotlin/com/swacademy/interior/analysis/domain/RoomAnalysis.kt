@@ -8,6 +8,8 @@ import jakarta.persistence.Id
 import jakarta.persistence.Table
 import org.hibernate.annotations.JdbcTypeCode
 import org.hibernate.type.SqlTypes
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.time.Instant
 import java.util.UUID
 
@@ -70,18 +72,32 @@ class RoomAnalysis private constructor(
     @Column(name = "materials", nullable = false)
     protected var materials: Array<String> = emptyArray()
 
+    /**
+     * 공간 사진의 CLIP 이미지 벡터 (상품 이미지 임베딩과 같은 모델·차원, 길이 1로 정규화).
+     * float32 리틀엔디안 바이트로 저장한다 (배열 칼럼보다 단순하고 어느 언어에서도 읽기 쉬움)
+     */
+    @Column(name = "image_embedding")
+    protected var imageEmbeddingBytes: ByteArray? = null
+
     fun startProcessing() {
         check(status == AnalysisStatus.PENDING) { transitionError("PROCESSING") }
         status = AnalysisStatus.PROCESSING
     }
 
-    /** 워커가 분석을 끝냈을 때. PENDING에서 바로 완료하는 것도 허용 (워커가 시작 알림을 생략한 경우) */
-    fun complete(profile: RoomProfile, at: Instant = Instant.now()) {
+    /**
+     * 워커가 분석을 끝냈을 때. PENDING에서 바로 완료하는 것도 허용 (워커가 시작 알림을 생략한 경우)
+     * @param embedding 공간 사진의 이미지 벡터 (없으면 속성만으로 추천)
+     */
+    fun complete(profile: RoomProfile, embedding: FloatArray? = null, at: Instant = Instant.now()) {
         check(status == AnalysisStatus.PENDING || status == AnalysisStatus.PROCESSING) { transitionError("DONE") }
+        require(embedding == null || (embedding.isNotEmpty() && embedding.all { it.isFinite() })) {
+            "이미지 벡터가 비어 있거나 숫자가 아닌 값이 있습니다"
+        }
         styles = profile.styles.toTypedArray()
         colors = profile.colors.toTypedArray()
         finishes = profile.finishes.toTypedArray()
         materials = profile.materials.toTypedArray()
+        imageEmbeddingBytes = embedding?.let { toBytes(it) }
         status = AnalysisStatus.DONE
         completedAt = at
     }
@@ -99,6 +115,9 @@ class RoomAnalysis private constructor(
     fun profile(): RoomProfile? =
         if (isDone()) RoomProfile(styles.toSet(), colors.toSet(), finishes.toSet(), materials.toSet()) else null
 
+    /** 분석이 끝났고 워커가 벡터를 보낸 경우에만 있다 */
+    fun imageEmbedding(): FloatArray? = if (isDone()) imageEmbeddingBytes?.let { toFloats(it) } else null
+
     private fun transitionError(target: String) = "분석 $id: $status 에서 $target 로 바꿀 수 없습니다"
 
     override fun equals(other: Any?): Boolean = other is RoomAnalysis && other.id == id
@@ -109,6 +128,12 @@ class RoomAnalysis private constructor(
 
         fun request(id: String, roomPhotoPath: String, moodPhotoPath: String?, at: Instant = Instant.now()) =
             RoomAnalysis(id, roomPhotoPath, moodPhotoPath, at)
+
+        private fun toBytes(v: FloatArray): ByteArray =
+            ByteBuffer.allocate(v.size * 4).order(ByteOrder.LITTLE_ENDIAN).also { b -> v.forEach { b.putFloat(it) } }.array()
+
+        private fun toFloats(b: ByteArray): FloatArray =
+            FloatArray(b.size / 4).also { ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer().get(it) }
     }
 }
 

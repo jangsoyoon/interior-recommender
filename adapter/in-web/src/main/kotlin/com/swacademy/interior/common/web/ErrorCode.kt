@@ -14,6 +14,7 @@ enum class ErrorCode(val code: String, val status: HttpStatus, val title: String
 
     PRODUCT_NOT_FOUND("REC-404-001", HttpStatus.NOT_FOUND, "상품을 찾을 수 없습니다"),
     NO_COMPLEMENT_CATEGORY("REC-422-001", HttpStatus.UNPROCESSABLE_ENTITY, "함께 추천할 품목이 없습니다"),
+    ROOM_NOT_READY("REC-409-001", HttpStatus.CONFLICT, "공간 분석이 아직 끝나지 않았습니다"),
 
     ANALYSIS_NOT_FOUND("ANA-404-001", HttpStatus.NOT_FOUND, "분석을 찾을 수 없습니다"),
     INVALID_PHOTO("ANA-400-001", HttpStatus.BAD_REQUEST, "사진을 처리할 수 없습니다"),

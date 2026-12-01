@@ -22,6 +22,7 @@ class GlobalExceptionHandler {
     fun handleRecommendation(e: RecommendationException): ProblemDetail = when (e) {
         is RecommendationException.ProductNotFound -> problem(ErrorCode.PRODUCT_NOT_FOUND, e.message)
         is RecommendationException.NoComplementCategory -> problem(ErrorCode.NO_COMPLEMENT_CATEGORY, e.message)
+        is RecommendationException.RoomNotReady -> problem(ErrorCode.ROOM_NOT_READY, e.message)
     }
 
     @ExceptionHandler(RoomAnalysisException::class)

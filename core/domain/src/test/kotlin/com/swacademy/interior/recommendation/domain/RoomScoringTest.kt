@@ -34,8 +34,8 @@ class RoomScoringTest {
 
         val breakdown = scoring.score(anchor, chair, imageSimilarity = 0.0, room = room)
 
-        // 공간 스타일 1.5 + 공간 색상 1.5 + 공간 마감 1.0 + 공간 소재 0.75
-        assertThat(breakdown.total()).isEqualTo(4.75)
+        // 공간 스타일 6 + 공간 색상 6 + 공간 마감 4 + 공간 소재 3
+        assertThat(breakdown.total()).isEqualTo(19.0)
         assertThat(breakdown.reasons()).contains("공간 스타일 Farmhouse", "공간 색상 White", "공간 마감 Matte", "공간 소재 Wood")
     }
 

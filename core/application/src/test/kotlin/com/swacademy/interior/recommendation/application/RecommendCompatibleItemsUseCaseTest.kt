@@ -129,6 +129,17 @@ class RecommendCompatibleItemsUseCaseTest {
     }
 
     @Test
+    fun `추천 결과에는 추천 ID와 점수 규칙 버전이 담긴다`() {
+        val table = product("T1", TABLES)
+        products.save(table, product("C1", CHAIRS))
+
+        val result = useCase.recommend(RecommendCommand(table.id))
+
+        assertThat(result.recommendationId).isNotBlank()
+        assertThat(result.modelVersion).isEqualTo(WeightedCompatibilityScoring.default().version)
+    }
+
+    @Test
     fun `기준 상품이 없으면 ProductNotFound 예외가 난다`() {
         assertThatThrownBy { useCase.recommend(RecommendCommand(ProductId("NOPE"))) }
             .isInstanceOf(RecommendationException.ProductNotFound::class.java)

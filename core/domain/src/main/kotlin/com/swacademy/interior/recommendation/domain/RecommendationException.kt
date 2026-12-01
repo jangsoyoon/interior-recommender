@@ -7,4 +7,8 @@ sealed class RecommendationException(message: String) : RuntimeException(message
 
     class NoComplementCategory(val category: Category) :
         RecommendationException("함께 추천할 품목이 정의되지 않았습니다: ${category.name}")
+
+    /** 공간만 보고 추천하려는데 공간 분석이 아직 끝나지 않음 */
+    class RoomNotReady(val analysisId: String) :
+        RecommendationException("공간 분석이 아직 끝나지 않았습니다: $analysisId")
 }

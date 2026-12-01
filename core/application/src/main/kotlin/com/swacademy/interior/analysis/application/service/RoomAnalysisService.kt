@@ -44,7 +44,8 @@ class RoomAnalysisService(
 
     override fun markProcessing(analysisId: String) = load(analysisId).startProcessing()
 
-    override fun complete(analysisId: String, profile: RoomProfile) = load(analysisId).complete(profile)
+    override fun complete(analysisId: String, profile: RoomProfile, embedding: FloatArray?) =
+        load(analysisId).complete(profile, embedding)
 
     override fun fail(analysisId: String, reason: String) = load(analysisId).fail(reason)
 

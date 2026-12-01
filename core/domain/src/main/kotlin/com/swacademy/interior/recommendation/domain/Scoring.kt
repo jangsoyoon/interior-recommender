@@ -8,7 +8,7 @@ enum class ScoreKind {
     STYLE, IMAGE, COLOR, FINISH, MATERIAL, PRICE, BRAND,
 
     // 사용자 공간과의 어울림 (공간 사진 분석 결과가 있을 때만)
-    ROOM_STYLE, ROOM_COLOR, ROOM_FINISH, ROOM_MATERIAL,
+    ROOM_STYLE, ROOM_COLOR, ROOM_FINISH, ROOM_MATERIAL, ROOM_IMAGE,
 }
 
 class ScoreBreakdown(val components: List<ScoreComponent>) {
@@ -22,17 +22,28 @@ class ScoreBreakdown(val components: List<ScoreComponent>) {
 
 /** 어울림 점수 전략. 가중치나 규칙을 바꿀 때 이 구현만 교체한다. */
 interface ScoringStrategy {
+    /** 이 규칙의 버전. 추천 응답과 행동 기록에 남겨서 버전별 성과를 비교한다 */
+    val version: String
+
     /**
      * @param imageSimilarity 후보 카테고리 안에서 0~1로 정규화된 기준 상품과의 이미지 유사도
      * @param room 사용자 공간 속성. 없으면 기준 상품과의 어울림만 본다
      */
     fun score(anchor: Product, candidate: Product, imageSimilarity: Double, room: RoomContext? = null): ScoreBreakdown
+
+    /**
+     * 기준 상품 없이 공간만 보고 매기는 점수 (사진으로 시작할 때 첫 가구를 고르는 단계)
+     * @param roomImageSimilarity 후보 카테고리 안에서 0~1로 정규화한 공간 사진과의 이미지 유사도
+     */
+    fun scoreForRoom(candidate: Product, room: RoomContext, roomImageSimilarity: Double = 0.0): ScoreBreakdown
 }
 
 /**
- * 가중치.
- * - 기준 상품 쪽: 사람이 판단한 어울림 평가(기준 20개, 판단 250개)로 정한 값
- * - 공간 쪽: 아직 평가 전. 기준 상품 쪽의 절반으로 시작하고, 다이닝 공간 사진 평가 후 확정한다
+ * 가중치. 둘 다 사람이 판단한 평가로 정했다.
+ * - 기준 상품 쪽: 어울림 평가 (기준 20개, 판단 250개) → NDCG@5 0.824
+ * - 공간 쪽: 공간 어울림 평가 (다이닝 사진 5장, 과제 10개, 판단 96개)에서
+ *   배수(기준 상품 쪽 대비) 0 → 0.5 → 1 → 2로 갈수록 좋아지고 4에서 조금 떨어져 2배로 정함
+ *   (NDCG@5 0.566 → 0.748, 의자 0.46 → 0.83). 사진이 적어 방향성 결론으로 본다
  */
 data class CompatibilityWeights(
     val style: Double = 3.0,
@@ -42,14 +53,20 @@ data class CompatibilityWeights(
     val material: Double = 1.5,
     val price: Double = 1.0,
     val brand: Double = 1.0,
-    val roomStyle: Double = 1.5,
-    val roomColor: Double = 1.5,
-    val roomFinish: Double = 1.0,
-    val roomMaterial: Double = 0.75,
+    val roomStyle: Double = 6.0,
+    val roomColor: Double = 6.0,
+    val roomFinish: Double = 4.0,
+    val roomMaterial: Double = 3.0,
+    /**
+     * 공간 사진 ↔ 상품 사진 이미지 유사도. 상품끼리의 이미지 가중치(10)와 같은 값으로 시작한다.
+     * 아직 평가 전 (공간 가중치 평가 때 기준 식탁을 고르는 데 쓴 CLIP이 사진과 잘 맞는 식탁을 골랐던 것이 근거)
+     */
+    val roomImage: Double = 10.0,
 )
 
 class WeightedCompatibilityScoring(
     private val weights: CompatibilityWeights = CompatibilityWeights(),
+    override val version: String = "rules-20261201",
 ) : ScoringStrategy {
 
     override fun score(anchor: Product, candidate: Product, imageSimilarity: Double, room: RoomContext?): ScoreBreakdown {
@@ -78,6 +95,15 @@ class WeightedCompatibilityScoring(
         }
         return ScoreBreakdown(components)
     }
+
+    override fun scoreForRoom(candidate: Product, room: RoomContext, roomImageSimilarity: Double): ScoreBreakdown =
+        ScoreBreakdown(buildList {
+            addAll(roomComponents(room, candidate.attributes))
+            if (roomImageSimilarity > 0.0) {
+                add(ScoreComponent(ScoreKind.ROOM_IMAGE, weights.roomImage * roomImageSimilarity,
+                    "공간 사진과 유사 %.2f".format(roomImageSimilarity)))
+            }
+        })
 
     /** 공간과의 어울림: 공간 스타일·색·마감·소재를 후보가 얼마나 공유하는지. 이유에는 "공간"을 붙인다 */
     private fun roomComponents(room: RoomContext, c: ProductAttributes): List<ScoreComponent> = buildList {

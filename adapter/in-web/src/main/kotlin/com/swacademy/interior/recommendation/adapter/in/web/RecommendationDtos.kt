@@ -14,7 +14,10 @@ data class RecommendRequest(
 )
 
 data class RecommendationResponse(
-    val anchorItemId: String,
+    /** 화면이 노출·클릭을 기록할 때 그대로 돌려보내는 값 */
+    val recommendationId: String,
+    val modelVersion: String,
+    val anchor: ProductSummaryResponse,
     val roomApplied: Boolean,
     val groups: List<GroupResponse>,
 ) {
@@ -22,6 +25,7 @@ data class RecommendationResponse(
     data class ItemResponse(
         val itemId: String,
         val name: String,
+        val imageUrl: String?,
         val score: Double,
         val reasons: List<String>,
         val hiddenGem: Boolean,
@@ -31,16 +35,19 @@ data class RecommendationResponse(
 
 // 도메인 → 응답 변환은 매퍼 라이브러리 대신 확장 함수로 명시적으로 쓴다.
 fun Recommendation.toResponse() = RecommendationResponse(
-    anchorItemId = anchor.id.value,
+    recommendationId = recommendationId,
+    modelVersion = modelVersion,
+    anchor = anchor.toSummary(),
     roomApplied = roomApplied,
     groups = groups.map { group ->
         RecommendationResponse.GroupResponse(group.category.name, group.items.map { it.toResponse() })
     },
 )
 
-private fun RecommendedItem.toResponse() = RecommendationResponse.ItemResponse(
+fun RecommendedItem.toResponse() = RecommendationResponse.ItemResponse(
     itemId = product.id.value,
     name = product.name,
+    imageUrl = product.imageUrl,
     score = Math.round(breakdown.total() * 100) / 100.0,
     reasons = breakdown.reasons(),
     hiddenGem = hiddenGem,
