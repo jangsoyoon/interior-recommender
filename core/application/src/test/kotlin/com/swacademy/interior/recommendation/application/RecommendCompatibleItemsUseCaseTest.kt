@@ -3,6 +3,7 @@ package com.swacademy.interior.recommendation.application
 import com.swacademy.interior.recommendation.application.fake.CHAIRS
 import com.swacademy.interior.recommendation.application.fake.FakeComplementCategoryRepository
 import com.swacademy.interior.recommendation.application.fake.FakeImageSimilarityPort
+import com.swacademy.interior.recommendation.application.fake.FakeLearnedSimilarityPort
 import com.swacademy.interior.recommendation.application.fake.FakeProductRepository
 import com.swacademy.interior.recommendation.application.fake.FakeRoomContextPort
 import com.swacademy.interior.recommendation.application.fake.TABLES
@@ -14,6 +15,7 @@ import com.swacademy.interior.recommendation.application.port.`in`.RecommendComm
 import com.swacademy.interior.recommendation.application.port.`in`.RecommendCompatibleItemsUseCase
 import com.swacademy.interior.recommendation.application.service.RecommendCompatibleItemsService
 import com.swacademy.interior.recommendation.domain.Category
+import com.swacademy.interior.recommendation.domain.CompatibilityWeights
 import com.swacademy.interior.recommendation.domain.ProductId
 import com.swacademy.interior.recommendation.domain.RecommendationException
 import com.swacademy.interior.recommendation.domain.RoomContext
@@ -29,9 +31,53 @@ class RecommendCompatibleItemsUseCaseTest {
     private val complements = FakeComplementCategoryRepository(mapOf(TABLES to listOf(CHAIRS)))
     private val images = FakeImageSimilarityPort()
     private val rooms = FakeRoomContextPort()
+    private val learned = FakeLearnedSimilarityPort()
 
     private val useCase: RecommendCompatibleItemsUseCase =
-        RecommendCompatibleItemsService(products, complements, images, rooms, WeightedCompatibilityScoring.default())
+        RecommendCompatibleItemsService(products, complements, images, rooms, learned, WeightedCompatibilityScoring.default())
+
+    /** 학습 모델 가중치를 켜 둔 추천 (평가 전이라 기본은 0) */
+    private fun useCaseWithLearned(weight: Double): RecommendCompatibleItemsUseCase =
+        RecommendCompatibleItemsService(products, complements, images, rooms, learned,
+            WeightedCompatibilityScoring(CompatibilityWeights(learned = weight)))
+
+    @Test
+    fun `학습 모델 가중치가 켜져 있고 파일이 있으면 모델이 가깝다고 본 의자가 앞선다`() {
+        val table = product("T1", TABLES)
+        val near = product("C1", CHAIRS)
+        val far = product("C2", CHAIRS)
+        products.save(table, near, far)
+        learned.load("spike-test", mapOf((table to near) to 0.9, (table to far) to 0.1))
+
+        val result = useCaseWithLearned(6.0).recommend(RecommendCommand(table.id))
+
+        assertThat(result.itemsOf(CHAIRS).first().product.id).isEqualTo(near.id)
+        assertThat(result.itemsOf(CHAIRS).first().breakdown.reasons()).contains("함께 고른 패턴 1.00")
+        assertThat(result.modelVersion).endsWith("+spike-test")
+    }
+
+    @Test
+    fun `가중치가 0이면 파일이 있어도 학습 모델은 추천에 영향이 없다`() {
+        val table = product("T1", TABLES)
+        products.save(table, product("C1", CHAIRS))
+        learned.load("spike-test", emptyMap())
+
+        val result = useCase.recommend(RecommendCommand(table.id))
+
+        assertThat(result.modelVersion).isEqualTo(WeightedCompatibilityScoring.default().version)
+        assertThat(learned.calls).isZero()
+    }
+
+    @Test
+    fun `파일이 없으면 가중치가 켜져 있어도 지금처럼 추천한다`() {
+        val table = product("T1", TABLES)
+        products.save(table, product("C1", CHAIRS))
+
+        val result = useCaseWithLearned(6.0).recommend(RecommendCommand(table.id))
+
+        assertThat(result.itemsOf(CHAIRS)).hasSize(1)
+        assertThat(result.modelVersion).doesNotContain("+")
+    }
 
     @Test
     fun `투톤 식탁에는 두 색이 모두 맞는 의자가 한 색만 맞는 의자보다 앞선다`() {

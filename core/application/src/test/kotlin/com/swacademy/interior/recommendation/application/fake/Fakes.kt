@@ -3,6 +3,7 @@ package com.swacademy.interior.recommendation.application.fake
 import com.swacademy.interior.recommendation.application.port.out.ComplementCategoryRepository
 import com.swacademy.interior.recommendation.application.port.out.ImageSimilarityPort
 import com.swacademy.interior.recommendation.application.port.out.InteractionEventRepository
+import com.swacademy.interior.recommendation.application.port.out.LearnedSimilarityPort
 import com.swacademy.interior.recommendation.application.port.out.ProductRepository
 import com.swacademy.interior.recommendation.application.port.out.RoomContextPort
 import com.swacademy.interior.recommendation.domain.Category
@@ -70,6 +71,26 @@ class FakeImageSimilarityPort : ImageSimilarityPort {
 
     override fun similaritiesTo(vector: FloatArray, candidateIds: List<ProductId>): Map<ProductId, Double> =
         candidateIds.mapNotNull { id -> vectorSims[id]?.let { id to it } }.toMap()
+}
+
+/** 학습 모델 파일. load() 전에는 꺼진 상태 (파일 없음). calls 로 실제 계산 여부를 확인한다 */
+class FakeLearnedSimilarityPort : LearnedSimilarityPort {
+    private var version: String? = null
+    private var sims: Map<Pair<ProductId, ProductId>, Double> = emptyMap()
+    var calls = 0
+        private set
+
+    fun load(version: String, sims: Map<Pair<Product, Product>, Double>) {
+        this.version = version
+        this.sims = sims.mapKeys { (pair, _) -> pair.first.id to pair.second.id }
+    }
+
+    override fun modelVersion(): String? = version
+
+    override fun similarities(anchorId: ProductId, candidateIds: List<ProductId>): Map<ProductId, Double> {
+        calls++
+        return candidateIds.mapNotNull { id -> sims[anchorId to id]?.let { id to it } }.toMap()
+    }
 }
 
 /** 분석 번호 → 공간 속성. 등록만 하고 완료 안 한 분석은 null */

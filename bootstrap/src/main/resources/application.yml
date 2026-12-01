@@ -32,6 +32,10 @@ interior:
     # 같은 폴더의 image_emb.f32, image_emb_ids.txt 를 메모리에 올린다. 비우면 이미지 유사도 없이 추천
     dir: ${INTERIOR_EMBEDDING_DIR:}
     dim: 512
+  spike:
+    # 팀원이 SPiKE 에서 내보낸 item_emb.f32, item_ids.txt, manifest.json 폴더. 비우면 학습 모델 유사도 없이 추천
+    # 파일이 있어도 CompatibilityWeights.learned 가 0 이면 점수에 쓰지 않는다 (평가 후 켠다)
+    dir: ${INTERIOR_SPIKE_DIR:}
   photo-storage:
     # 업로드 사진 저장 폴더. 파이썬 워커도 같은 경로를 읽는다
     root: ${INTERIOR_PHOTO_DIR:./data/photos}

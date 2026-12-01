@@ -9,6 +9,9 @@ enum class ScoreKind {
 
     // 사용자 공간과의 어울림 (공간 사진 분석 결과가 있을 때만)
     ROOM_STYLE, ROOM_COLOR, ROOM_FINISH, ROOM_MATERIAL, ROOM_IMAGE,
+
+    // 학습 모델(SPiKE) 벡터의 가까움 (모델 파일이 있고 가중치가 0보다 클 때만)
+    LEARNED,
 }
 
 class ScoreBreakdown(val components: List<ScoreComponent>) {
@@ -25,11 +28,21 @@ interface ScoringStrategy {
     /** 이 규칙의 버전. 추천 응답과 행동 기록에 남겨서 버전별 성과를 비교한다 */
     val version: String
 
+    /** 학습 모델 유사도를 점수에 쓰는지 (가중치가 0이면 굳이 계산하지 않는다) */
+    val usesLearnedSimilarity: Boolean get() = false
+
     /**
      * @param imageSimilarity 후보 카테고리 안에서 0~1로 정규화된 기준 상품과의 이미지 유사도
      * @param room 사용자 공간 속성. 없으면 기준 상품과의 어울림만 본다
+     * @param learnedSimilarity 후보 카테고리 안에서 0~1로 정규화된 학습 모델 유사도
      */
-    fun score(anchor: Product, candidate: Product, imageSimilarity: Double, room: RoomContext? = null): ScoreBreakdown
+    fun score(
+        anchor: Product,
+        candidate: Product,
+        imageSimilarity: Double,
+        room: RoomContext? = null,
+        learnedSimilarity: Double = 0.0,
+    ): ScoreBreakdown
 
     /**
      * 기준 상품 없이 공간만 보고 매기는 점수 (사진으로 시작할 때 첫 가구를 고르는 단계)
@@ -78,6 +91,11 @@ data class CompatibilityWeights(
      * 아직 평가 전 (공간 가중치 평가 때 기준 식탁을 고르는 데 쓴 CLIP이 사진과 잘 맞는 식탁을 골랐던 것이 근거)
      */
     val roomImage: Double = 10.0,
+    /**
+     * 학습 모델(SPiKE) 유사도. 어울림 라벨(250개)로 효과를 재기 전까지 0 (꺼짐).
+     * 팀원이 벡터를 넘겨주면 eval_fit_rules.py 로 0 / 3 / 6 / 10 을 비교해 정한다
+     */
+    val learned: Double = 0.0,
 ) {
     fun roomScaleFor(scope: String?): Double = scope?.let { roomScaleByScope[it] } ?: defaultRoomScale
 }
@@ -87,7 +105,15 @@ class WeightedCompatibilityScoring(
     override val version: String = "rules-20261201-scope",
 ) : ScoringStrategy {
 
-    override fun score(anchor: Product, candidate: Product, imageSimilarity: Double, room: RoomContext?): ScoreBreakdown {
+    override val usesLearnedSimilarity: Boolean get() = weights.learned > 0.0
+
+    override fun score(
+        anchor: Product,
+        candidate: Product,
+        imageSimilarity: Double,
+        room: RoomContext?,
+        learnedSimilarity: Double,
+    ): ScoreBreakdown {
         val a = anchor.attributes
         val c = candidate.attributes
 
@@ -110,6 +136,10 @@ class WeightedCompatibilityScoring(
                 add(ScoreComponent(ScoreKind.IMAGE, weights.image * imageSimilarity, "이미지 유사 %.2f".format(imageSimilarity)))
             }
             room?.let { addAll(roomComponents(it, c, weights.roomScaleFor(candidate.scope))) }
+            if (weights.learned > 0.0 && learnedSimilarity > 0.0) {
+                add(ScoreComponent(ScoreKind.LEARNED, weights.learned * learnedSimilarity,
+                    "함께 고른 패턴 %.2f".format(learnedSimilarity)))
+            }
         }
         return ScoreBreakdown(components)
     }

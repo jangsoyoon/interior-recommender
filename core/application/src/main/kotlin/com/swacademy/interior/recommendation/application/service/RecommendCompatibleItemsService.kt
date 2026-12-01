@@ -4,6 +4,7 @@ import com.swacademy.interior.recommendation.application.port.`in`.RecommendComm
 import com.swacademy.interior.recommendation.application.port.`in`.RecommendCompatibleItemsUseCase
 import com.swacademy.interior.recommendation.application.port.out.ComplementCategoryRepository
 import com.swacademy.interior.recommendation.application.port.out.ImageSimilarityPort
+import com.swacademy.interior.recommendation.application.port.out.LearnedSimilarityPort
 import com.swacademy.interior.recommendation.application.port.out.ProductRepository
 import com.swacademy.interior.recommendation.application.port.out.RoomContextPort
 import com.swacademy.interior.recommendation.domain.Category
@@ -25,6 +26,7 @@ class RecommendCompatibleItemsService(
     private val complementCategoryRepository: ComplementCategoryRepository,
     private val imageSimilarityPort: ImageSimilarityPort,
     private val roomContextPort: RoomContextPort,
+    private val learnedSimilarityPort: LearnedSimilarityPort,
     private val scoringStrategy: ScoringStrategy,
 ) : RecommendCompatibleItemsUseCase {
 
@@ -40,8 +42,16 @@ class RecommendCompatibleItemsService(
         val room = command.analysisId?.let { roomContextPort.findCompleted(it) }
 
         val groups = targets.mapNotNull { recommendWithin(anchor, it, command.topN, room) }
-        return Recommendation(anchor, groups, roomApplied = room != null, modelVersion = scoringStrategy.version)
+        return Recommendation(anchor, groups, roomApplied = room != null, modelVersion = modelVersion())
     }
+
+    /** 학습 모델을 실제로 쓸 때만 (파일이 있고 가중치 > 0) */
+    private fun learnedModel(): String? =
+        learnedSimilarityPort.modelVersion()?.takeIf { scoringStrategy.usesLearnedSimilarity }
+
+    /** 규칙 버전 + (쓴 경우) 학습 모델 버전. 행동 기록에 남아 버전별 성과를 나눠 볼 수 있다 */
+    private fun modelVersion(): String =
+        learnedModel()?.let { "${scoringStrategy.version}+$it" } ?: scoringStrategy.version
 
     /** 카테고리 하나 안에서: 후보 → 이미지 유사도 정규화 → 어울림 점수(+ 공간) → 정렬 → 상위 topN */
     private fun recommendWithin(anchor: Product, category: Category, topN: Int, room: RoomContext?): CategoryRecommendation? {
@@ -52,10 +62,15 @@ class RecommendCompatibleItemsService(
         val imageSimilarity = RankingPolicy.normalizeImageSimilarity(
             imageSimilarityPort.similarities(anchor.id, candidates.map { it.id })
         )
+        // 학습 모델 유사도도 이미지와 같이 후보 카테고리 안에서 0~1로 맞춘다
+        val learnedSimilarity = learnedModel()
+            ?.let { learnedSimilarityPort.similarities(anchor.id, candidates.map { c -> c.id }) }
+            ?.let(RankingPolicy::normalizeImageSimilarity)
+            .orEmpty()
         val hiddenGems = RankingPolicy.hiddenGemsAmong(candidates)
 
         val ranked = candidates
-            .map { it to scoringStrategy.score(anchor, it, imageSimilarity[it.id] ?: 0.0, room) }
+            .map { it to scoringStrategy.score(anchor, it, imageSimilarity[it.id] ?: 0.0, room, learnedSimilarity[it.id] ?: 0.0) }
             .sortedWith(RankingPolicy.byCompatibility)
 
         // 같은 브랜드의 거의 같은 시리즈가 줄을 독차지하지 않게 브랜드당 최대 2개
