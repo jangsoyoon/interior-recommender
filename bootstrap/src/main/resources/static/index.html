@@ -162,11 +162,14 @@ let queue = [];
 
 /** ctx = { recommendationId, modelVersion, anchorItemId, roomApplied, surfacePrefix } */
 function track(ctx, type, item, position, surface) {
+  const context = { roomApplied: String(ctx.roomApplied), flow: state.tab };
+  // 공간이 반영된 추천이면 분석 번호도 남긴다 (재학습 때 "어떤 공간에서 고른 상품인지" 문장을 만드는 데 씀)
+  if (ctx.roomApplied && state.analysisId) context.analysisId = state.analysisId;
   queue.push({
     eventId: crypto.randomUUID(), eventType: type, occurredAt: new Date().toISOString(),
     userId, sessionId, recommendationId: ctx.recommendationId, itemId: item.itemId,
     anchorItemId: ctx.anchorItemId || null, position, surface, modelVersion: ctx.modelVersion,
-    context: { roomApplied: String(ctx.roomApplied), flow: state.tab },
+    context,
   });
   if (queue.length >= 50) flush();
 }

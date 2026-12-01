@@ -42,6 +42,9 @@ class FakeInteractionEventRepository : InteractionEventRepository {
 
     override fun appendAll(events: List<InteractionEvent>): Int =
         events.count { saved.putIfAbsent(it.eventId, it) == null }
+
+    override fun findOccurredBetween(from: java.time.Instant, to: java.time.Instant): List<InteractionEvent> =
+        saved.values.filter { !it.occurredAt.isBefore(from) && it.occurredAt.isBefore(to) }.sortedBy { it.occurredAt }
 }
 
 class FakeImageSimilarityPort : ImageSimilarityPort {

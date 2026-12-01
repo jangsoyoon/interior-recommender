@@ -1,6 +1,8 @@
 package com.swacademy.interior.recommendation.adapter.`in`.web
 
 import com.swacademy.interior.recommendation.application.port.`in`.BrowseCatalogUseCase
+import com.swacademy.interior.recommendation.application.port.`in`.ExportDayQuery
+import com.swacademy.interior.recommendation.application.port.`in`.ExportInteractionsUseCase
 import com.swacademy.interior.recommendation.application.port.`in`.RecordInteractionsUseCase
 import com.swacademy.interior.recommendation.application.port.`in`.SearchProductsQuery
 import com.swacademy.interior.recommendation.domain.Category
@@ -12,6 +14,7 @@ import jakarta.validation.Valid
 import jakarta.validation.constraints.Min
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Size
+import org.springframework.format.annotation.DateTimeFormat
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PostMapping
@@ -20,6 +23,7 @@ import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 import java.time.Instant
+import java.time.LocalDate
 
 /** 화면에서 기준 상품을 고르기 위한 조회 */
 @RestController
@@ -106,3 +110,51 @@ data class InteractionEventRequest(
         context = context,
     )
 }
+
+/**
+ * 재학습 배치용 내부 API: 하루(UTC)치 행동 기록을 팀 공통 약속 ③ 형식으로.
+ * 파이썬(export_events.py)이 받아 logs/interior/{date}.jsonl 로 저장한다.
+ * 워커 내부 API와 같이 /internal 아래에 둔다 (외부 공개 시 막을 경로)
+ */
+@RestController
+@RequestMapping("/internal/interaction-events")
+class InteractionExportController(
+    private val exportInteractions: ExportInteractionsUseCase,
+) {
+    @GetMapping
+    fun exportDay(@RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) date: LocalDate): List<InteractionEventRecord> =
+        exportInteractions.exportDay(ExportDayQuery(date)).map { it.toRecord() }
+}
+
+/** 팀 공통 약속 ③ 행동 로그 한 줄 */
+data class InteractionEventRecord(
+    val eventId: String,
+    val eventType: String,
+    val occurredAt: Instant,
+    val domain: String,
+    val userId: String,
+    val sessionId: String,
+    val recommendationId: String,
+    val itemId: String,
+    val anchorItemId: String?,
+    val position: Int,
+    val surface: String,
+    val modelVersion: String,
+    val context: Map<String, String>,
+)
+
+fun InteractionEvent.toRecord() = InteractionEventRecord(
+    eventId = eventId,
+    eventType = type.name.lowercase(),
+    occurredAt = occurredAt,
+    domain = "interior",
+    userId = userId,
+    sessionId = sessionId,
+    recommendationId = recommendationId,
+    itemId = itemId.value,
+    anchorItemId = anchorItemId?.value,
+    position = position,
+    surface = surface,
+    modelVersion = modelVersion,
+    context = context,
+)

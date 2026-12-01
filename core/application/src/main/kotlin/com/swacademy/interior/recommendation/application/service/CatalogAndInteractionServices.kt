@@ -1,6 +1,8 @@
 package com.swacademy.interior.recommendation.application.service
 
 import com.swacademy.interior.recommendation.application.port.`in`.BrowseCatalogUseCase
+import com.swacademy.interior.recommendation.application.port.`in`.ExportDayQuery
+import com.swacademy.interior.recommendation.application.port.`in`.ExportInteractionsUseCase
 import com.swacademy.interior.recommendation.application.port.`in`.RecordInteractionsUseCase
 import com.swacademy.interior.recommendation.application.port.`in`.SearchProductsQuery
 import com.swacademy.interior.recommendation.application.port.out.ComplementCategoryRepository
@@ -29,7 +31,7 @@ class CatalogQueryService(
 @Transactional
 class InteractionService(
     private val repository: InteractionEventRepository,
-) : RecordInteractionsUseCase {
+) : RecordInteractionsUseCase, ExportInteractionsUseCase {
 
     override fun record(events: List<InteractionEvent>): Int {
         if (events.isEmpty()) return 0
@@ -37,6 +39,10 @@ class InteractionService(
         // 같은 요청 안의 중복 eventId는 한 번만
         return repository.appendAll(events.distinctBy { it.eventId })
     }
+
+    @Transactional(readOnly = true)
+    override fun exportDay(query: ExportDayQuery): List<InteractionEvent> =
+        repository.findOccurredBetween(query.from(), query.to())
 
     companion object {
         const val MAX_BATCH = 200

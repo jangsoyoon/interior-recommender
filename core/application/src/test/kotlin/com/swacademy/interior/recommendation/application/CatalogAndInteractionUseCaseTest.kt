@@ -6,6 +6,8 @@ import com.swacademy.interior.recommendation.application.fake.FakeInteractionEve
 import com.swacademy.interior.recommendation.application.fake.FakeProductRepository
 import com.swacademy.interior.recommendation.application.fake.TABLES
 import com.swacademy.interior.recommendation.application.port.`in`.BrowseCatalogUseCase
+import com.swacademy.interior.recommendation.application.port.`in`.ExportDayQuery
+import com.swacademy.interior.recommendation.application.port.`in`.ExportInteractionsUseCase
 import com.swacademy.interior.recommendation.application.port.`in`.RecordInteractionsUseCase
 import com.swacademy.interior.recommendation.application.port.`in`.SearchProductsQuery
 import com.swacademy.interior.recommendation.application.service.CatalogQueryService
@@ -29,6 +31,7 @@ class CatalogAndInteractionUseCaseTest {
 
     private val catalog: BrowseCatalogUseCase = CatalogQueryService(products, complements)
     private val interactions: RecordInteractionsUseCase = InteractionService(events)
+    private val exporter: ExportInteractionsUseCase = InteractionService(events)
 
     private fun named(id: String, name: String, reviews: Int = 1, category: com.swacademy.interior.recommendation.domain.Category = TABLES) =
         Product(ProductId(id), name, category, ProductAttributes(), reviews)
@@ -82,6 +85,22 @@ class CatalogAndInteractionUseCaseTest {
         assertThat(first).isEqualTo(2)
         assertThat(again).isZero()
         assertThat(events.saved.keys).containsExactly("e1", "e2")
+    }
+
+    @Test
+    fun `하루치 기록을 UTC 자정 기준으로 시각 순서대로 내보낸다`() {
+        // 도메인이 미래 시각 기록을 거절하므로, 테스트 날짜는 항상 지난 날로 둔다
+        fun at(id: String, time: String) = event(id).copy(occurredAt = Instant.parse(time))
+        interactions.record(listOf(
+            at("late", "2026-11-14T23:59:59Z"),
+            at("b", "2026-11-15T10:00:00Z"),
+            at("a", "2026-11-15T00:00:00Z"),
+            at("next", "2026-11-16T00:00:00Z"),
+        ))
+
+        val day = exporter.exportDay(ExportDayQuery(java.time.LocalDate.parse("2026-11-15")))
+
+        assertThat(day.map { it.eventId }).containsExactly("a", "b")
     }
 
     @Test

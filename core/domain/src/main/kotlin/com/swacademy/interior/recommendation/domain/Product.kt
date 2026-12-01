@@ -17,6 +17,8 @@ class Product(
     val attributes: ProductAttributes,
     val reviewCount: Int,
     val imageUrl: String? = null,
+    /** 품목 묶음 (dining_furniture, table_linens, bedding ...). 공간을 얼마나 반영할지 정하는 데 쓴다 */
+    val scope: String? = null,
 ) {
     fun belongsTo(category: Category): Boolean = this.category == category
 

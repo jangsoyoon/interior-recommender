@@ -39,11 +39,19 @@ interface ScoringStrategy {
 }
 
 /**
- * 가중치. 둘 다 사람이 판단한 평가로 정했다.
- * - 기준 상품 쪽: 어울림 평가 (기준 20개, 판단 250개) → NDCG@5 0.824
- * - 공간 쪽: 공간 어울림 평가 (다이닝 사진 5장, 과제 10개, 판단 96개)에서
- *   배수(기준 상품 쪽 대비) 0 → 0.5 → 1 → 2로 갈수록 좋아지고 4에서 조금 떨어져 2배로 정함
- *   (NDCG@5 0.566 → 0.748, 의자 0.46 → 0.83). 사진이 적어 방향성 결론으로 본다
+ * 가중치. 사람이 판단한 평가로 정했다.
+ *
+ * 기준 상품 쪽: 어울림 평가 (기준 20개, 판단 250개) → NDCG@5 0.824
+ *
+ * 공간 쪽 (room* 는 배수 1 기준 = 기준 상품 쪽과 같은 무게):
+ *  - 1차 평가 (Qwen 태그·Qwen 공간 분석): 하나의 배수로 0 → 2까지 오를수록 좋아져 2배로 정함 (0.566 → 0.748)
+ *  - 2차 평가 (Claude 태그·Claude 공간 분석, 같은 라벨): 배수 2가 가장 나쁨 (0.698, 공간 무시 0.789).
+ *    품목별로 갈림: 의자 0 → 1.0에서 0.74 → 0.85 (최고), 테이블 매트 0 → 2.0에서 0.84 → 0.56 (계속 하락).
+ *    두 평가 모두 "가구는 공간을 반영하면 좋아지고, 천 소품은 아니다"로 방향이 같아 묶음별 배수로 나눴다.
+ *  - 측정한 묶음만 바꾸고(가구 1.0, 테이블 린넨 0), 측정 안 한 묶음은 기본 1.0 (2.0이 강하다는 것만 확인됨).
+ *    과제 10개라 방향성 근거다
+ *  - 기준 상품 없이 공간만 보는 흐름(이 방에 어울리는 침대, 이불 색)은 상황이 달라 이전 값(배수 2)을 유지하고
+ *    방 꾸미기 데이터로 따로 확인한다
  */
 data class CompatibilityWeights(
     val style: Double = 3.0,
@@ -53,20 +61,30 @@ data class CompatibilityWeights(
     val material: Double = 1.5,
     val price: Double = 1.0,
     val brand: Double = 1.0,
-    val roomStyle: Double = 6.0,
-    val roomColor: Double = 6.0,
-    val roomFinish: Double = 4.0,
-    val roomMaterial: Double = 3.0,
+    val roomStyle: Double = 3.0,
+    val roomColor: Double = 3.0,
+    val roomFinish: Double = 2.0,
+    val roomMaterial: Double = 1.5,
+    /** 기준 상품이 있는 추천에서 후보 묶음별 공간 배수. 없는 묶음은 defaultRoomScale */
+    val roomScaleByScope: Map<String, Double> = mapOf(
+        "dining_furniture" to 1.0,
+        "table_linens" to 0.0,
+    ),
+    val defaultRoomScale: Double = 1.0,
+    /** 기준 상품 없이 공간만 볼 때의 배수 (이전 값 유지) */
+    val roomOnlyScale: Double = 2.0,
     /**
      * 공간 사진 ↔ 상품 사진 이미지 유사도. 상품끼리의 이미지 가중치(10)와 같은 값으로 시작한다.
      * 아직 평가 전 (공간 가중치 평가 때 기준 식탁을 고르는 데 쓴 CLIP이 사진과 잘 맞는 식탁을 골랐던 것이 근거)
      */
     val roomImage: Double = 10.0,
-)
+) {
+    fun roomScaleFor(scope: String?): Double = scope?.let { roomScaleByScope[it] } ?: defaultRoomScale
+}
 
 class WeightedCompatibilityScoring(
     private val weights: CompatibilityWeights = CompatibilityWeights(),
-    override val version: String = "rules-20261201",
+    override val version: String = "rules-20261201-scope",
 ) : ScoringStrategy {
 
     override fun score(anchor: Product, candidate: Product, imageSimilarity: Double, room: RoomContext?): ScoreBreakdown {
@@ -91,35 +109,39 @@ class WeightedCompatibilityScoring(
             if (imageSimilarity > 0.0) {
                 add(ScoreComponent(ScoreKind.IMAGE, weights.image * imageSimilarity, "이미지 유사 %.2f".format(imageSimilarity)))
             }
-            room?.let { addAll(roomComponents(it, c)) }
+            room?.let { addAll(roomComponents(it, c, weights.roomScaleFor(candidate.scope))) }
         }
         return ScoreBreakdown(components)
     }
 
     override fun scoreForRoom(candidate: Product, room: RoomContext, roomImageSimilarity: Double): ScoreBreakdown =
         ScoreBreakdown(buildList {
-            addAll(roomComponents(room, candidate.attributes))
+            addAll(roomComponents(room, candidate.attributes, weights.roomOnlyScale))
             if (roomImageSimilarity > 0.0) {
                 add(ScoreComponent(ScoreKind.ROOM_IMAGE, weights.roomImage * roomImageSimilarity,
                     "공간 사진과 유사 %.2f".format(roomImageSimilarity)))
             }
         })
 
-    /** 공간과의 어울림: 공간 스타일·색·마감·소재를 후보가 얼마나 공유하는지. 이유에는 "공간"을 붙인다 */
-    private fun roomComponents(room: RoomContext, c: ProductAttributes): List<ScoreComponent> = buildList {
+    /**
+     * 공간과의 어울림: 공간 스타일·색·마감·소재를 후보가 얼마나 공유하는지. 이유에는 "공간"을 붙인다.
+     * 배수가 0이면 공간 성분을 아예 넣지 않는다 (화면에 0점짜리 이유가 보이지 않게)
+     */
+    private fun roomComponents(room: RoomContext, c: ProductAttributes, scale: Double): List<ScoreComponent> = buildList {
+        if (scale <= 0.0) return@buildList
         (room.styles intersect c.styles).takeIf { it.isNotEmpty() }?.let {
-            add(ScoreComponent(ScoreKind.ROOM_STYLE, weights.roomStyle, "공간 스타일 ${it.joinToString("/")}"))
+            add(ScoreComponent(ScoreKind.ROOM_STYLE, weights.roomStyle * scale, "공간 스타일 ${it.joinToString("/")}"))
         }
         val colorFit = room.colorFitOf(c)
         if (colorFit > 0.0) {
             val shared = c.colors.map { it.base }.filter { it in room.colors }.distinct()
-            add(ScoreComponent(ScoreKind.ROOM_COLOR, weights.roomColor * colorFit, "공간 색상 ${shared.joinToString("/")}"))
+            add(ScoreComponent(ScoreKind.ROOM_COLOR, weights.roomColor * scale * colorFit, "공간 색상 ${shared.joinToString("/")}"))
         }
         (room.finishes intersect c.finishes).takeIf { it.isNotEmpty() }?.let {
-            add(ScoreComponent(ScoreKind.ROOM_FINISH, weights.roomFinish, "공간 마감 ${it.joinToString("/")}"))
+            add(ScoreComponent(ScoreKind.ROOM_FINISH, weights.roomFinish * scale, "공간 마감 ${it.joinToString("/")}"))
         }
         (room.materials intersect c.materials).takeIf { it.isNotEmpty() }?.let {
-            add(ScoreComponent(ScoreKind.ROOM_MATERIAL, weights.roomMaterial, "공간 소재 ${it.joinToString("/")}"))
+            add(ScoreComponent(ScoreKind.ROOM_MATERIAL, weights.roomMaterial * scale, "공간 소재 ${it.joinToString("/")}"))
         }
     }
 

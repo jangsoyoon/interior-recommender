@@ -3,6 +3,8 @@ package com.swacademy.interior.recommendation.application.port.`in`
 import com.swacademy.interior.recommendation.domain.Category
 import com.swacademy.interior.recommendation.domain.InteractionEvent
 import com.swacademy.interior.recommendation.domain.Product
+import java.time.LocalDate
+import java.time.ZoneOffset
 
 /** 화면에서 기준 상품을 고르기 위한 카탈로그 조회 */
 interface BrowseCatalogUseCase {
@@ -27,4 +29,18 @@ data class SearchProductsQuery(
 interface RecordInteractionsUseCase {
     /** @return 새로 저장된 개수 (이미 받은 eventId는 다시 저장하지 않음) */
     fun record(events: List<InteractionEvent>): Int
+}
+
+/**
+ * 행동 기록을 하루 단위로 내보낸다 (팀 공통 약속 ③: logs/{도메인}/{yyyy-mm-dd}.jsonl).
+ * 재학습 배치가 이걸 받아 SPiKE 입력으로 바꾼다.
+ */
+interface ExportInteractionsUseCase {
+    fun exportDay(query: ExportDayQuery): List<InteractionEvent>
+}
+
+/** 하루는 UTC 기준 (약속 ③의 occurredAt이 UTC) */
+data class ExportDayQuery(val day: LocalDate) {
+    fun from() = day.atStartOfDay().toInstant(ZoneOffset.UTC)
+    fun to() = day.plusDays(1).atStartOfDay().toInstant(ZoneOffset.UTC)
 }
