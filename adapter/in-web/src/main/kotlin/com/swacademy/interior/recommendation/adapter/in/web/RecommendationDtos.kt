@@ -25,6 +25,8 @@ data class RecommendationResponse(
     data class ItemResponse(
         val itemId: String,
         val name: String,
+        /** 품목 (화면이 저장할 보드 이름을 추측할 때: Nightstands → 침실) */
+        val category: String,
         val imageUrl: String?,
         val score: Double,
         val reasons: List<String>,
@@ -49,6 +51,7 @@ fun Recommendation.toResponse() = RecommendationResponse(
 fun RecommendedItem.toResponse() = RecommendationResponse.ItemResponse(
     itemId = product.id.value,
     name = product.name,
+    category = product.category.name,
     imageUrl = product.imageUrl,
     score = Math.round(breakdown.total() * 100) / 100.0,
     reasons = breakdown.reasons(),

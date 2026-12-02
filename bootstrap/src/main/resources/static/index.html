@@ -61,6 +61,10 @@
   .swatch { width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--line); flex: none; }
   .palette-role { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--room-soft); color: var(--room); }
   .palette-reason { font-size: 13px; color: var(--muted); }
+  .board-list { display: flex; gap: 8px; flex-wrap: wrap; }
+  .board-chip { padding: 8px 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); cursor: pointer; font-size: 13px; }
+  .board-chip.active { background: var(--accent); color: var(--surface); border-color: var(--accent); }
+  .lock { font-size: 11px; opacity: 0.8; margin-left: 4px; }
 </style>
 </head>
 <body>
@@ -75,6 +79,7 @@
 <div class="tabs">
   <button class="tab active" data-tab="photo">사진으로 시작</button>
   <button class="tab" data-tab="browse">전체 보기</button>
+  <button class="tab" data-tab="boards">내 보드</button>
 </div>
 
 <main>
@@ -124,6 +129,25 @@
     </section>
   </div>
 
+  <!-- 탭 3: 내 보드 -->
+  <div class="panel" id="tab-boards" hidden>
+    <section>
+      <h2>내 보드</h2>
+      <div class="muted">저장한 짝꿍을 공간마다 모아 둬요. 보드는 직접 공개하기 전까지 나만 볼 수 있어요.</div>
+      <div id="boardList" class="board-list" style="margin-top:12px"></div>
+    </section>
+    <section id="boardDetail" hidden>
+      <div class="row">
+        <input id="boardTitle" type="text" maxlength="40">
+        <button id="renameBtn">제목 바꾸기</button>
+        <button id="visibilityBtn"></button>
+        <button id="copyLinkBtn" hidden>링크 복사</button>
+        <button id="deleteBoardBtn">보드 삭제</button>
+      </div>
+      <div id="boardItems" class="grid"></div>
+    </section>
+  </div>
+
   <!-- 공통: 선택한 기준 상품과 추천 결과 -->
   <section class="box" id="resultSection" hidden>
     <div class="anchor-box">
@@ -142,7 +166,10 @@
 const $ = (id) => document.getElementById(id);
 // 상품명·브랜드 같은 데이터는 화면에 넣기 전에 이스케이프한다
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const state = { tab: "photo", analysisId: null, analysisDone: false, anchor: null, saved: new Set(), categories: [], member: null, providers: [] };
+const state = {
+  tab: "photo", analysisId: null, analysisDone: false, anchor: null, saved: new Set(), categories: [], member: null, providers: [],
+  boards: [], boardId: null, openBoardId: null,
+};
 
 // 로그인 세션을 쓰므로 상태를 바꾸는 요청에는 CSRF 토큰(쿠키 XSRF-TOKEN)을 헤더로 보낸다
 function csrfHeaders() {
@@ -197,8 +224,10 @@ document.querySelectorAll(".tab").forEach(t => t.onclick = () => {
   document.querySelectorAll(".tab").forEach(x => x.classList.toggle("active", x === t));
   $("tab-photo").hidden = state.tab !== "photo";
   $("tab-browse").hidden = state.tab !== "browse";
+  $("tab-boards").hidden = state.tab !== "boards";
   $("resultSection").hidden = true; state.anchor = null;
   if (state.tab === "browse" && !$("searchResults").children.length) search();
+  if (state.tab === "boards") renderBoardsTab();
 });
 
 // ── 공통: 상품 카드 ──
@@ -222,9 +251,11 @@ function productCard(item, { ctx, position, surface, selectable, onSelect }) {
       track(ctx, "click", item, position, surface);
       window.open("https://www.amazon.com/dp/" + item.itemId, "_blank", "noopener");
     };
-    el.querySelector('[data-a="save"]').onclick = (e) => {
+    el.querySelector('[data-a="save"]').onclick = async (e) => {
       if (state.saved.has(item.itemId)) return;
       if (!state.member) { askLogin(); return; }  // 저장은 로그인한 회원만
+      const ok = await saveToBoard(item);
+      if (!ok) return;
       state.saved.add(item.itemId); track(ctx, "save", item, position, surface);
       e.target.textContent = "저장됨"; e.target.classList.add("saved");
     };
@@ -373,7 +404,7 @@ async function selectAnchor(p) {
 }
 
 // ── 계정: 로그인 상태, 로그인 전 가명 ID 연결 ──
-const PROVIDER_LABEL = { kakao: "카카오로 로그인", google: "Google로 로그인" };
+const PROVIDER_LABEL = { kakao: "카카오로 로그인", google: "Google로 로그인", dev: "테스트 로그인" };
 
 async function loadAccount() {
   const resp = await fetch("/api/v1/me");  // 첫 요청이 CSRF 쿠키도 받아 온다
@@ -419,9 +450,167 @@ function askLogin() {
   }
 }
 
+// ── 보드: 저장 버튼은 고른 보드에 담는다 ──
+// 품목으로 보드 이름을 추측 (처음 저장할 때의 기본값일 뿐, 사용자가 바꿀 수 있음)
+const SPACE_OF = {
+  "침실": ["Beds", "Nightstands", "Dressers", "Vanities", "Comforter Sets", "Duvet Cover Sets", "Quilt Sets", "Throws", "Throw Pillow Covers"],
+  "작업 공간": ["Desks", "Desk Chairs", "Bookcases", "Bookends", "Desk Clocks"],
+  "다이닝": ["Tables", "Chairs", "Benches", "Place Mats", "Table Runners", "Tablecloths", "Napkins"],
+};
+function guessSpace(category) {
+  return Object.keys(SPACE_OF).find(k => SPACE_OF[k].includes(category)) || "우리 집";
+}
+const boardKey = () => "interior.boardId." + (state.member?.interactionKey || "");
+
+async function api(url, method = "GET", body) {
+  const headers = { ...csrfHeaders() };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  const resp = await fetch(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  const data = resp.status === 204 ? null : await resp.json().catch(() => null);
+  return { ok: resp.ok, status: resp.status, data };
+}
+
+async function loadBoards() {
+  if (!state.member) return;
+  const r = await api("/api/v1/me/boards");
+  state.boards = r.ok ? r.data : [];
+  const remembered = localStorage.getItem(boardKey());
+  state.boardId = state.boards.some(b => b.boardId === remembered) ? remembered : state.boards[0]?.boardId || null;
+  await refreshSaved();
+  renderBoardPicker();
+}
+
+/** 지금 고른 보드에 이미 있는 상품은 처음부터 "저장됨" */
+async function refreshSaved() {
+  state.saved = new Set();
+  if (!state.boardId) return;
+  const r = await api("/api/v1/boards/" + state.boardId);
+  if (r.ok) r.data.items.forEach(i => state.saved.add(i.itemId));
+}
+
+function renderBoardPicker() {
+  if (!state.member) return;
+  let box = $("boardPicker");
+  if (!box) {
+    box = document.createElement("span"); box.id = "boardPicker"; box.className = "row";
+    $("account").prepend(box);
+  }
+  const options = state.boards.map(b =>
+    `<option value="${esc(b.boardId)}" ${b.boardId === state.boardId ? "selected" : ""}>${esc(b.title)} (${b.pinCount})</option>`).join("");
+  box.innerHTML = `<span class="muted">담을 보드</span>
+    <select id="boardSelect">${options || `<option value="">아직 없음</option>`}</select>
+    <button id="newBoardBtn">새 보드</button>`;
+  $("boardSelect").onchange = async (e) => {
+    state.boardId = e.target.value || null;
+    localStorage.setItem(boardKey(), state.boardId || "");
+    await refreshSaved();
+  };
+  $("newBoardBtn").onclick = () => createBoard("우리 집");
+}
+
+async function createBoard(suggested) {
+  const title = prompt("어느 공간의 보드인가요? (예: 침실, 다이닝)", suggested);
+  if (!title || !title.trim()) return null;
+  const r = await api("/api/v1/me/boards", "POST", { kind: "HOME", title: title.trim() });
+  if (!r.ok) { alert(r.data?.detail || "보드를 만들지 못했어요."); return null; }
+  state.boardId = r.data.boardId;
+  localStorage.setItem(boardKey(), state.boardId);
+  await loadBoards();
+  return state.boardId;
+}
+
+/** @return 담았으면(이미 담겨 있었어도) true */
+async function saveToBoard(item) {
+  const boardId = state.boardId || await createBoard(guessSpace(item.category));
+  if (!boardId) return false;
+  const body = { itemId: item.itemId };
+  if (state.tab === "photo" && state.analysisDone) body.analysisId = state.analysisId;
+  const r = await api(`/api/v1/me/boards/${boardId}/pins`, "POST", body);
+  if (r.status === 404 && r.data?.code === "BRD-404-001") {  // 다른 기기에서 보드를 지운 경우
+    state.boardId = null; await loadBoards();
+    alert("고른 보드가 없어졌어요. 다시 골라 주세요.");
+    return false;
+  }
+  if (!r.ok) { alert(r.data?.detail || "저장하지 못했어요."); return false; }
+  const b = state.boards.find(x => x.boardId === boardId);
+  if (b && r.data.changed) { b.pinCount++; renderBoardPicker(); }
+  return true;
+}
+
+// ── 탭 3: 내 보드 ──
+async function renderBoardsTab() {
+  if (!state.member) {
+    $("boardList").innerHTML = `<div class="muted">로그인하면 저장한 짝꿍을 보드에 모아 볼 수 있어요.</div>`;
+    $("boardDetail").hidden = true;
+    return;
+  }
+  await loadBoards();
+  $("boardList").innerHTML = "";
+  state.boards.forEach(b => {
+    const chip = document.createElement("button");
+    chip.className = "board-chip" + (b.boardId === state.openBoardId ? " active" : "");
+    chip.innerHTML = `${esc(b.title)} · ${b.pinCount}<span class="lock">${b.visibility === "PUBLIC" ? "공개" : "비공개"}</span>`;
+    chip.onclick = () => openBoard(b.boardId);
+    $("boardList").appendChild(chip);
+  });
+  if (!state.boards.length) $("boardList").innerHTML = `<div class="muted">아직 보드가 없어요. 추천 카드의 "저장"을 누르면 만들어져요.</div>`;
+  const open = state.boards.some(b => b.boardId === state.openBoardId) ? state.openBoardId : state.boards[0]?.boardId;
+  if (open) openBoard(open); else $("boardDetail").hidden = true;
+}
+
+async function openBoard(boardId) {
+  state.openBoardId = boardId;
+  document.querySelectorAll(".board-chip").forEach((c, i) => c.classList.toggle("active", state.boards[i]?.boardId === boardId));
+  const r = await api("/api/v1/boards/" + boardId);
+  if (!r.ok) { $("boardDetail").hidden = true; return; }
+  const b = r.data;
+  $("boardDetail").hidden = false;
+  $("boardTitle").value = b.title;
+  const isPublic = b.visibility === "PUBLIC";
+  $("visibilityBtn").textContent = isPublic ? "비공개로 바꾸기" : "공개하기";
+  $("copyLinkBtn").hidden = !isPublic;
+  $("renameBtn").onclick = async () => {
+    const res = await api("/api/v1/me/boards/" + boardId, "PATCH", { title: $("boardTitle").value });
+    if (!res.ok) alert(res.data?.detail || "바꾸지 못했어요."); else renderBoardsTab();
+  };
+  $("visibilityBtn").onclick = async () => {
+    if (!isPublic && !confirm("공개하면 링크를 아는 사람은 누구나 이 보드를 볼 수 있어요. 공개할까요?")) return;
+    await api("/api/v1/me/boards/" + boardId, "PATCH", { visibility: isPublic ? "PRIVATE" : "PUBLIC" });
+    renderBoardsTab();
+  };
+  $("copyLinkBtn").onclick = async () => {
+    await navigator.clipboard.writeText(`${location.origin}/api/v1/boards/${boardId}`);
+    $("copyLinkBtn").textContent = "복사됨";
+    setTimeout(() => $("copyLinkBtn").textContent = "링크 복사", 1500);
+  };
+  $("deleteBoardBtn").onclick = async () => {
+    if (!confirm(`"${b.title}" 보드를 삭제할까요? 담은 상품 목록도 함께 지워져요.`)) return;
+    await api("/api/v1/me/boards/" + boardId, "DELETE");
+    state.openBoardId = null;
+    renderBoardsTab();
+  };
+  $("boardItems").innerHTML = "";
+  b.items.forEach(item => {
+    const el = document.createElement("div"); el.className = "card";
+    el.innerHTML = `<img src="${esc(item.imageUrl)}" loading="lazy" alt=""><div class="name"></div>
+      <div class="meta">${esc(item.category)} · 평점 ${(item.ratingCount ?? item.reviewCount).toLocaleString()}개</div>
+      <div class="actions"><button data-a="open">자세히</button>${b.editable ? `<button data-a="remove">빼기</button>` : ""}</div>`;
+    el.querySelector(".name").textContent = item.name;
+    el.querySelector('[data-a="open"]').onclick = () => window.open("https://www.amazon.com/dp/" + item.itemId, "_blank", "noopener");
+    if (b.editable) el.querySelector('[data-a="remove"]').onclick = async () => {
+      await api(`/api/v1/me/boards/${boardId}/pins/${encodeURIComponent(item.itemId)}`, "DELETE");
+      if (boardId === state.boardId) state.saved.delete(item.itemId);
+      renderBoardsTab();
+    };
+    $("boardItems").appendChild(el);
+  });
+  if (!b.items.length) $("boardItems").innerHTML = `<div class="muted">아직 담은 상품이 없어요.</div>`;
+}
+
 // ── 시작 ──
 async function init() {
   await loadAccount();
+  await loadBoards();
   const cats = await (await fetch("/api/v1/categories/anchors")).json();
   state.categories = cats;
   // 방 꾸미기 카탈로그가 있으면 침대부터, 다이닝만 있으면 식탁부터

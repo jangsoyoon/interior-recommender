@@ -9,8 +9,8 @@ import jakarta.persistence.Table
 import java.time.Instant
 import java.util.UUID
 
-/** 간편 로그인 제공자. 비밀번호는 우리 DB에 저장하지 않는다 */
-enum class AuthProvider { KAKAO, GOOGLE }
+/** 간편 로그인 제공자. 비밀번호는 우리 DB에 저장하지 않는다. DEV는 로컬 테스트 로그인 전용 (devlogin 프로필) */
+enum class AuthProvider { KAKAO, GOOGLE, DEV }
 
 enum class MemberStatus { ACTIVE, WITHDRAWN }
 

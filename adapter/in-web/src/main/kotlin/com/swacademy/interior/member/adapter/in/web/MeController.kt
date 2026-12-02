@@ -8,6 +8,8 @@ import jakarta.validation.Valid
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Size
 import org.springframework.beans.factory.ObjectProvider
+import org.springframework.core.env.Environment
+import org.springframework.core.env.Profiles
 import org.springframework.http.ResponseEntity
 import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.security.core.context.SecurityContextHolder
@@ -59,12 +61,15 @@ class MeController(
 @RequestMapping("/api/v1/auth")
 class AuthInfoController(
     private val clients: ObjectProvider<ClientRegistrationRepository>,
+    private val environment: Environment,
 ) {
     @GetMapping("/providers")
     fun providers(): List<ProviderResponse> {
-        val repository = clients.ifAvailable ?: return emptyList()
-        val registrations = (repository as? Iterable<*>)?.filterIsInstance<ClientRegistration>().orEmpty()
-        return registrations.map { ProviderResponse(it.registrationId, "/oauth2/authorization/${it.registrationId}") }
+        val registrations = (clients.ifAvailable as? Iterable<*>)?.filterIsInstance<ClientRegistration>().orEmpty()
+        val oauth = registrations.map { ProviderResponse(it.registrationId, "/oauth2/authorization/${it.registrationId}") }
+        // devlogin 프로필이면 테스트 로그인도 보여 준다 (DevLoginController)
+        val dev = if (environment.acceptsProfiles(Profiles.of("devlogin"))) listOf(ProviderResponse("dev", "/dev/login")) else emptyList()
+        return oauth + dev
     }
 }
 

@@ -48,6 +48,7 @@ internal object ProviderProfile {
             attributes["id"].toString() to nickname
         }
         AuthProvider.GOOGLE -> (attributes["sub"] as String) to (attributes["name"] as? String)
+        AuthProvider.DEV -> error("테스트 로그인은 OAuth 응답을 쓰지 않습니다")
     }
 }
 
