@@ -44,7 +44,7 @@ class SuggestBeddingColorsService(
                 .map { (product, breakdown) -> product to breakdown }
                 .filter { (product, _) -> product.attributes.shareOfBaseColor(suggestion.color) > 0.0 }
                 .sortedWith(byColorShare(suggestion.color).then(RankingPolicy.byCompatibility))
-            val items = RankingPolicy.diversifyByBrand(ranked, command.limitPerColor) { it.first }
+            val items = RankingPolicy.composeRow(ranked, command.limitPerColor, hiddenGems, score = { it.second.total() }) { it.first }
                 .map { (product, breakdown) -> RecommendedItem(product, breakdown, product.id in hiddenGems) }
             ColorPick(suggestion, items)
         }

@@ -23,8 +23,26 @@ class BeddingColorPolicyTest {
     fun `차가운 방은 그레이 계열 대비와 블루 포인트를 제안한다`() {
         val result = suggest(setOf("White", "Gray", "Black"))
 
-        // Gray·Black은 이미 공간에 있고 White는 톤 맞춤으로 썼으므로, 대비 중립색은 건너뛴다
-        assertThat(result.map { it.color }).containsExactly("White", "Blue")
+        // 대비 후보(Gray·White·Black)가 모두 공간에 있으면 톤 맞춤(White)과 다른 첫 색(Gray)을 고른다
+        assertThat(result.map { it.color }).containsExactly("White", "Gray", "Blue")
+    }
+
+    @Test
+    fun `따뜻한 중립색이 방에 다 있어도 부드러운 대비를 빠뜨리지 않는다`() {
+        // 실제 침실 사진 + 분위기 사진 분석 결과. 예전에는 톤 맞춤 White 하나만 남았다
+        val result = suggest(setOf("Brown", "Gray", "White", "Beige"), styles = setOf("Minimalist", "Casual"))
+
+        assertThat(result.map { it.role to it.color }).containsExactly(
+            PaletteRole.TONAL to "White",
+            PaletteRole.SOFT_CONTRAST to "Beige",
+        )
+    }
+
+    @Test
+    fun `미니멀 공간이라도 공간에 유채색이 있으면 그 색을 포인트로 이어 준다`() {
+        val result = suggest(setOf("White", "Beige", "Green"), styles = setOf("Minimalist"))
+
+        assertThat(result.single { it.role == PaletteRole.ACCENT }.color).isEqualTo("Green")
     }
 
     @Test
@@ -44,7 +62,7 @@ class BeddingColorPolicyTest {
     }
 
     @Test
-    fun `미니멀 공간은 포인트 색 없이 중립색만 제안한다`() {
+    fun `미니멀 공간에 유채색이 없으면 기본 포인트 색을 넣지 않는다`() {
         val result = suggest(setOf("White", "Brown"), styles = setOf("Minimalist"))
 
         assertThat(result.map { it.role }).doesNotContain(PaletteRole.ACCENT)

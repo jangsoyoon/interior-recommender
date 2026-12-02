@@ -40,29 +40,103 @@ object RankingPolicy {
     const val MAX_PER_BRAND = 2
 
     /**
-     * 다양성: 점수 순서를 지키면서 같은 브랜드는 maxPerBrand개까지만 고른다.
-     * 같은 회사가 등받이만 다른 시리즈를 같은 색으로 여러 모델 팔면, 속성·사진이 거의 같아 상위를 독차지하기 때문.
-     * 다른 브랜드가 모자라서 limit을 못 채우면, 건너뛴 상품으로 점수 순서대로 채운다.
-     * 브랜드가 없는 상품은 제한하지 않는다.
+     * 한 품목 줄에 숨은 상품은 최대 이 개수까지.
+     * 방 꾸미기처럼 리뷰가 적은 상품이 많은 품목에서는 줄 전체가 리뷰 한 자릿수 상품이 되어 믿기 어렵고,
+     * 숨은 상품 표시도 거의 모든 카드에 붙어 의미가 없어졌다. 검증된 상품 사이에 발견거리를 두세 개 섞는 구성
+     */
+    const val MAX_HIDDEN_PER_ROW = 2
+
+    /**
+     * 숨은 상품 제한을 넘겨도 숨은 상품을 그대로 두는 기준. 리뷰 많은 상품의 점수가 건너뛴 숨은 상품 점수의
+     * 이 비율보다 낮으면, 리뷰만 많고 덜 어울리는 상품이 자리를 차지하지 않게 숨은 상품을 먼저 둔다.
+     * (미니멀 침실의 벽 장식 줄에 캠프파이어 그림·가족사진 콜라주가 들어오던 문제)
+     */
+    const val KEEP_HIDDEN_MARGIN = 0.9
+
+    /**
+     * 한 품목 줄 구성. 점수 순서를 지키면서:
+     *  1. 같은 상품의 변형(아마존이 사이즈·색만 다르게 따로 올린 것)은 하나만. 다시 채울 때도 쓰지 않는다
+     *  2. 같은 브랜드는 maxPerBrand개까지 (등받이만 다른 시리즈가 상위를 독차지하지 않게). 브랜드 없는 상품은 제한 없음
+     *  3. 숨은 상품은 maxHidden개까지. 단, 대신 들어올 상품이 건너뛴 숨은 상품보다 많이 뒤처지면(score 비율 < keepHiddenMargin)
+     *     숨은 상품을 그대로 둔다. score 를 넘기지 않으면 이 여유 없이 제한만 적용
+     * 자리가 모자라면 건너뛴 상품으로 점수 순서대로 채운다. 먼저 숨은 상품 제한만 풀고(브랜드 제한은 지킴),
+     * 그래도 모자라면 브랜드 제한까지 푼다 (리뷰 적은 상품뿐인 품목에서도 같은 브랜드가 다시 독차지하지 않게).
      *
      * @param ranked 이미 점수 순으로 정렬된 목록
+     * @param hiddenGems 숨은 상품 ID (hiddenGemsAmong)
+     * @param score 어울림 점수 (숨은 상품 여유 비교용)
      */
-    fun <T> diversifyByBrand(ranked: List<T>, limit: Int, maxPerBrand: Int = MAX_PER_BRAND, product: (T) -> Product): List<T> {
+    fun <T> composeRow(
+        ranked: List<T>,
+        limit: Int,
+        hiddenGems: Set<ProductId>,
+        maxPerBrand: Int = MAX_PER_BRAND,
+        maxHidden: Int = MAX_HIDDEN_PER_ROW,
+        keepHiddenMargin: Double = KEEP_HIDDEN_MARGIN,
+        score: ((T) -> Double)? = null,
+        product: (T) -> Product,
+    ): List<T> {
         val picked = mutableListOf<T>()
-        val skipped = mutableListOf<T>()
+        val deferred = mutableListOf<T>()  // 건너뛴 상품 (점수 순서 유지)
+        val seenVariants = mutableSetOf<String>()
         val perBrand = mutableMapOf<String, Int>()
+        var hidden = 0
+
+        fun isHidden(item: T) = product(item).id in hiddenGems
+        fun brandFull(p: Product) = p.attributes.brand?.let { perBrand.getOrDefault(it, 0) >= maxPerBrand } ?: false
+        fun take(item: T) {
+            picked += item
+            product(item).attributes.brand?.let { perBrand.merge(it, 1, Int::plus) }
+            if (isHidden(item)) hidden++
+        }
+        /** 숨은 상품 제한 때문에만 기다리는 것 중 가장 점수 높은 것 */
+        fun waitingHidden(): T? = deferred.firstOrNull { isHidden(it) && !brandFull(product(it)) }
+
         for (item in ranked) {
             if (picked.size == limit) break
-            val brand = product(item).attributes.brand
-            if (brand == null || perBrand.getOrDefault(brand, 0) < maxPerBrand) {
-                picked += item
-                if (brand != null) perBrand.merge(brand, 1, Int::plus)
-            } else {
-                skipped += item
+            val p = product(item)
+            if (!seenVariants.add(variantKeyOf(p))) continue
+            if (brandFull(p) || (isHidden(item) && hidden >= maxHidden)) {
+                deferred += item
+                continue
             }
+            if (score != null && !isHidden(item)) {
+                while (picked.size < limit) {
+                    val gem = waitingHidden() ?: break
+                    if (score(item) >= keepHiddenMargin * score(gem)) break
+                    deferred.remove(gem)
+                    take(gem)
+                }
+                if (picked.size == limit) break
+                if (brandFull(p)) {
+                    deferred += item
+                    continue
+                }
+            }
+            take(item)
         }
-        return picked + skipped.take(limit - picked.size)
+
+        // 1차 보충: 숨은 상품 제한만 푼다
+        val rest = mutableListOf<T>()
+        for (item in deferred) {
+            if (picked.size < limit && !brandFull(product(item))) take(item) else rest += item
+        }
+        // 2차 보충: 브랜드 제한까지 푼다
+        return picked + rest.take(limit - picked.size)
     }
+
+    /**
+     * 같은 상품의 변형을 알아보는 열쇠: 브랜드 + 상품명(소문자, 글자·숫자만).
+     * "Zinus Becky Wood Platform Bed Frame"이 사이즈별로 두 번 나오던 경우를 묶는다.
+     * 브랜드가 없으면 "Wood Dining Chair"처럼 흔한 이름이 다른 상품과 겹칠 수 있어서 묶지 않는다 (상품 ID 그대로)
+     */
+    fun variantKeyOf(product: Product): String {
+        val brand = product.attributes.brand?.lowercase() ?: return "id:${product.id.value}"
+        val name = product.name.lowercase().replace(NON_WORD, "")
+        return "$brand|$name"
+    }
+
+    private val NON_WORD = Regex("[^\\p{L}\\p{N}]")
 
     private fun quantile(values: List<Double>, q: Double): Double {
         val sorted = values.sorted()

@@ -87,10 +87,13 @@ data class CompatibilityWeights(
     /** 기준 상품 없이 공간만 볼 때의 배수 (이전 값 유지) */
     val roomOnlyScale: Double = 2.0,
     /**
-     * 공간 사진 ↔ 상품 사진 이미지 유사도. 상품끼리의 이미지 가중치(10)와 같은 값으로 시작한다.
-     * 아직 평가 전 (공간 가중치 평가 때 기준 식탁을 고르는 데 쓴 CLIP이 사진과 잘 맞는 식탁을 골랐던 것이 근거)
+     * 공간 사진 ↔ 상품 사진 이미지 유사도. 기준 상품 없는 흐름(이 방에 어울리는 침대, 이불 색)에서만 쓴다.
+     * 방 꾸미기 공간 평가 (침실 사진 5장 + 분위기 5쌍, 과제 30개, 판단 415개):
+     *  - 이 흐름의 순위는 roomImage ÷ roomOnlyScale 비율 하나로 정해진다 (공간 성분이 모두 roomOnlyScale배)
+     *  - 10 → 15: NDCG@5 0.682 → 0.701, 다섯 묶음 모두 같거나 나아짐 (차이는 우연 범위 안, 방향성 근거)
+     *  - 낮추면 확실히 나빠짐: 5일 때 −0.077, 0일 때 −0.147 (95% 구간이 0을 넘지 않음). 사진만 쓰는 것도 −0.088
      */
-    val roomImage: Double = 10.0,
+    val roomImage: Double = 15.0,
     /**
      * 학습 모델(SPiKE) 유사도. 어울림 라벨(250개)로 효과를 재기 전까지 0 (꺼짐).
      * 팀원이 벡터를 넘겨주면 eval_fit_rules.py 로 0 / 3 / 6 / 10 을 비교해 정한다
@@ -102,7 +105,7 @@ data class CompatibilityWeights(
 
 class WeightedCompatibilityScoring(
     private val weights: CompatibilityWeights = CompatibilityWeights(),
-    override val version: String = "rules-20261201-scope",
+    override val version: String = "rules-20261202-room",
 ) : ScoringStrategy {
 
     override val usesLearnedSimilarity: Boolean get() = weights.learned > 0.0

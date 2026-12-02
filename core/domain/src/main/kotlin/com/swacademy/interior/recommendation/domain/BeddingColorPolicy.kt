@@ -42,8 +42,12 @@ object BeddingColorPolicy {
         "Art Deco" to "Green",
     )
 
-    /** 미니멀 공간은 포인트 색 없이 중립색 두 가지만 제안한다 */
-    private val NO_ACCENT_STYLES = setOf("Minimalist")
+    /**
+     * 미니멀 공간은 스타일·온도로 정하는 기본 포인트 색을 넣지 않는다.
+     * 다만 공간(또는 분위기 사진)에 이미 유채색이 있으면 그 색은 이어 준다 (사용자가 보여 준 색이니까).
+     * 예전에는 미니멀이면 포인트를 통째로 빼서, 세이지·테라코타 분위기 사진을 올려도 흰색 하나만 남았다
+     */
+    private val NO_DEFAULT_ACCENT_STYLES = setOf("Minimalist")
 
     fun suggest(room: RoomContext): List<ColorSuggestion> {
         val colors = room.colors
@@ -63,23 +67,26 @@ object BeddingColorPolicy {
             result += ColorSuggestion(PaletteRole.TONAL, "White", "공간에 중립색이 없어 어디에나 맞는 White를 기본으로 제안해요")
         }
 
-        // ② 부드러운 대비: 같은 온도의 중립색 중 공간에 없는 것
+        // ② 부드러운 대비: 같은 온도의 중립색. 공간에 없는 것을 먼저, 다 있으면 톤 맞춤과 다른 것
+        // (방에 Brown·Beige·White가 다 있어도 White 이불 대신 Beige 이불은 충분한 대비다)
         val contrastOrder = if (isWarm) listOf("Beige", "White", "Brown") else listOf("Gray", "White", "Black")
-        contrastOrder.firstOrNull { it !in colors && !used(it) }?.let {
+        val contrast = contrastOrder.firstOrNull { it !in colors && !used(it) }
+            ?: contrastOrder.firstOrNull { !used(it) }
+        contrast?.let {
             result += ColorSuggestion(PaletteRole.SOFT_CONTRAST, it, "$temperature 공간과 같은 계열의 중립색이라 한 단계 깊이를 더해요")
         }
 
         // ③ 포인트
-        if (room.styles.none { it in NO_ACCENT_STYLES }) {
-            accent(room, isWarm)?.takeIf { !used(it.color) }?.let { result += it }
-        }
+        val allowDefaultAccent = room.styles.none { it in NO_DEFAULT_ACCENT_STYLES }
+        accent(room, isWarm, allowDefaultAccent)?.takeIf { !used(it.color) }?.let { result += it }
         return result
     }
 
-    private fun accent(room: RoomContext, isWarm: Boolean): ColorSuggestion? {
+    private fun accent(room: RoomContext, isWarm: Boolean, allowDefault: Boolean): ColorSuggestion? {
         CHROMATIC.firstOrNull { it in room.colors }?.let {
             return ColorSuggestion(PaletteRole.ACCENT, it, "공간에 있는 $it 포인트를 침구로 한 번 더 이어 줘요")
         }
+        if (!allowDefault) return null
         STYLE_ACCENT.entries.firstOrNull { it.key in room.styles }?.let { (style, color) ->
             return ColorSuggestion(PaletteRole.ACCENT, color, "$style 스타일에서 자주 쓰는 $color 포인트예요")
         }

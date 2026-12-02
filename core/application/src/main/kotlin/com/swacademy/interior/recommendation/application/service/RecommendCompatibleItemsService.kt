@@ -73,8 +73,8 @@ class RecommendCompatibleItemsService(
             .map { it to scoringStrategy.score(anchor, it, imageSimilarity[it.id] ?: 0.0, room, learnedSimilarity[it.id] ?: 0.0) }
             .sortedWith(RankingPolicy.byCompatibility)
 
-        // 같은 브랜드의 거의 같은 시리즈가 줄을 독차지하지 않게 브랜드당 최대 2개
-        val items = RankingPolicy.diversifyByBrand(ranked, topN) { it.first }
+        // 줄 구성: 같은 상품 변형은 하나만, 같은 브랜드 최대 2개, 숨은 상품 최대 2개
+        val items = RankingPolicy.composeRow(ranked, topN, hiddenGems, score = { it.second.total() }) { it.first }
             .map { (product, breakdown) -> RecommendedItem(product, breakdown, product.id in hiddenGems) }
 
         return CategoryRecommendation(category, items)

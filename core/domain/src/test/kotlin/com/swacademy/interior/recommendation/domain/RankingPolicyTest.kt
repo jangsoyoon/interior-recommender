@@ -5,8 +5,74 @@ import org.junit.jupiter.api.Test
 
 class RankingPolicyTest {
 
-    private fun product(id: String, reviewCount: Int) =
-        Product(ProductId(id), "p-$id", Category("Chairs"), ProductAttributes(), reviewCount)
+    private fun product(id: String, reviewCount: Int, brand: String? = null, name: String = "p-$id") =
+        Product(ProductId(id), name, Category("Chairs"), ProductAttributes(brand = brand), reviewCount)
+
+    private fun ids(products: List<Product>) = products.map { it.id.value }
+
+    @Test
+    fun `같은 브랜드의 같은 이름은 변형으로 보고 하나만 남긴다`() {
+        val ranked = listOf(
+            product("Z1", 30, "Zinus", "Zinus Becky Wood Platform Bed Frame"),
+            product("Z2", 30, "Zinus", "Zinus Becky Wood Platform Bed Frame "),
+            product("O1", 30, "Olee", "Olee Sleep Wood Bed"),
+        )
+
+        assertThat(ids(RankingPolicy.composeRow(ranked, 3, emptySet()) { it })).containsExactly("Z1", "O1")
+    }
+
+    @Test
+    fun `브랜드가 없으면 이름이 같아도 다른 상품이다`() {
+        val ranked = listOf(product("A", 30, null, "Wood Dining Chair"), product("B", 30, null, "Wood Dining Chair"))
+
+        assertThat(ids(RankingPolicy.composeRow(ranked, 2, emptySet()) { it })).containsExactly("A", "B")
+    }
+
+    @Test
+    fun `숨은 상품은 줄에 두 개까지만 앞에 두고 나머지는 검증된 상품으로 채운다`() {
+        val ranked = listOf(product("H1", 3), product("H2", 3), product("H3", 3), product("P1", 300), product("P2", 300))
+        val hidden = setOf(ProductId("H1"), ProductId("H2"), ProductId("H3"))
+
+        assertThat(ids(RankingPolicy.composeRow(ranked, 4, hidden) { it })).containsExactly("H1", "H2", "P1", "P2")
+    }
+
+    @Test
+    fun `검증된 상품이 모자라면 숨은 상품으로 채우되 같은 브랜드보다 다른 브랜드를 먼저`() {
+        val ranked = listOf(
+            product("A1", 3, "A"), product("A2", 3, "A"), product("B1", 3, "B"), product("A3", 300, "A"),
+        )
+        val hidden = setOf(ProductId("A1"), ProductId("A2"), ProductId("B1"))
+
+        // A1·A2(숨은 2개, A브랜드 2개) → B1은 숨은 제한, A3는 브랜드 제한으로 건너뜀
+        // → 보충은 숨은 제한만 푼 B1이 먼저, 그래도 모자라서 A3
+        assertThat(ids(RankingPolicy.composeRow(ranked, 4, hidden) { it })).containsExactly("A1", "A2", "B1", "A3")
+    }
+
+    @Test
+    fun `리뷰 많은 상품이 건너뛴 숨은 상품보다 많이 뒤처지면 숨은 상품을 그대로 둔다`() {
+        val ranked = listOf(
+            product("H1", 3) to 30.0, product("H2", 3) to 29.0, product("H3", 3) to 28.0, product("P1", 300) to 24.0,
+        )
+        val hidden = setOf(ProductId("H1"), ProductId("H2"), ProductId("H3"))
+
+        // P1(24) < H3(28) × 0.9 = 25.2 → H3를 먼저
+        val row = RankingPolicy.composeRow(ranked, 4, hidden, score = { it.second }) { it.first }
+
+        assertThat(row.map { it.first.id.value }).containsExactly("H1", "H2", "H3", "P1")
+    }
+
+    @Test
+    fun `리뷰 많은 상품이 크게 뒤처지지 않으면 숨은 상품 제한을 지킨다`() {
+        val ranked = listOf(
+            product("H1", 3) to 30.0, product("H2", 3) to 29.0, product("H3", 3) to 28.0, product("P1", 300) to 26.0,
+        )
+        val hidden = setOf(ProductId("H1"), ProductId("H2"), ProductId("H3"))
+
+        // P1(26) ≥ 25.2 → P1이 들어가고, 자리가 남으면 H3는 보충으로
+        val row = RankingPolicy.composeRow(ranked, 3, hidden, score = { it.second }) { it.first }
+
+        assertThat(row.map { it.first.id.value }).containsExactly("H1", "H2", "P1")
+    }
 
     @Test
     fun `이미지 유사도는 카테고리 안에서 0에서 1로 정규화한다`() {
