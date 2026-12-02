@@ -30,6 +30,8 @@ data class RecommendationResponse(
         val reasons: List<String>,
         val hiddenGem: Boolean,
         val reviewCount: Int,
+        /** 아마존 전체 평점 수. 화면은 이 값을 보여 준다 (리뷰 수는 우리 데이터에 남은 본문 리뷰만이라 인기를 줄여 보임) */
+        val ratingCount: Int,
     )
 }
 
@@ -52,4 +54,5 @@ fun RecommendedItem.toResponse() = RecommendationResponse.ItemResponse(
     reasons = breakdown.reasons(),
     hiddenGem = hiddenGem,
     reviewCount = product.reviewCount,
+    ratingCount = product.popularity(),
 )

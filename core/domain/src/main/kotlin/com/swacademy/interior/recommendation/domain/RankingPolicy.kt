@@ -5,7 +5,7 @@ import kotlin.math.floor
 /** 순위와 관련된 추천 규칙 */
 object RankingPolicy {
 
-    /** 숨은 상품 기준: 카테고리 안에서 리뷰 수 상위 20%에 들지 않으면 숨은 상품 */
+    /** 숨은 상품 기준: 카테고리 안에서 인기도(아마존 평점 수 기준) 상위 20%에 들지 않으면 숨은 상품 */
     const val HEAD_QUANTILE = 0.8
 
     /**
@@ -22,19 +22,19 @@ object RankingPolicy {
     }
 
     /**
-     * 카테고리 후보 중 숨은 상품(리뷰 수가 상위 20%에 들지 않는 상품)의 ID.
-     * 기준값은 리뷰 수의 80% 분위수 (파이썬 numpy.quantile 기본값과 같은 선형 보간).
+     * 카테고리 후보 중 숨은 상품(인기도가 상위 20%에 들지 않는 상품)의 ID.
+     * 기준값은 인기도의 80% 분위수 (파이썬 numpy.quantile 기본값과 같은 선형 보간).
      */
     fun hiddenGemsAmong(candidates: List<Product>): Set<ProductId> {
         if (candidates.isEmpty()) return emptySet()
-        val cut = quantile(candidates.map { it.reviewCount.toDouble() }, HEAD_QUANTILE)
-        return candidates.filter { it.reviewCount <= cut }.map { it.id }.toSet()
+        val cut = quantile(candidates.map { it.popularity().toDouble() }, HEAD_QUANTILE)
+        return candidates.filter { it.popularity() <= cut }.map { it.id }.toSet()
     }
 
-    /** 어울림 점수 높은 순, 같으면 리뷰 많은 순 */
+    /** 어울림 점수 높은 순, 같으면 인기도 높은 순 */
     val byCompatibility: Comparator<Pair<Product, ScoreBreakdown>> =
         compareByDescending<Pair<Product, ScoreBreakdown>> { it.second.total() }
-            .thenByDescending { it.first.reviewCount }
+            .thenByDescending { it.first.popularity() }
 
     /** 한 품목 줄에 같은 브랜드는 최대 이 개수까지 */
     const val MAX_PER_BRAND = 2

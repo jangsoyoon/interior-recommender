@@ -210,7 +210,7 @@ function productCard(item, { ctx, position, surface, selectable, onSelect }) {
     <img src="${esc(item.imageUrl)}" loading="lazy" alt="">
     <div class="name"></div>
     ${item.score !== undefined ? `<div class="score">어울림 ${item.score.toFixed(1)}</div>` : ""}
-    <div class="meta">리뷰 ${item.reviewCount}${item.styles ? " · " + esc([...item.styles].join("/") || "스타일 미상") : ""}</div>
+    <div class="meta">평점 ${(item.ratingCount ?? item.reviewCount).toLocaleString()}개${item.styles ? " · " + esc([...item.styles].join("/") || "스타일 미상") : ""}</div>
     <div class="chips">${reasons.map(x => `<span class="chip ${x.startsWith("공간") ? "room" : ""}">${esc(x)}</span>`).join("")}</div>
     ${selectable ? "" : `<div class="actions"><button data-a="open">자세히</button><button data-a="save">${state.saved.has(item.itemId) ? "저장됨" : "저장"}</button></div>`}`;
   el.querySelector(".name").textContent = item.name;

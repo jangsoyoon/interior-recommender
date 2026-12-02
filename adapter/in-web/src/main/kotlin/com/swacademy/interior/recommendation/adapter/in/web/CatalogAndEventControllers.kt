@@ -51,6 +51,8 @@ data class ProductSummaryResponse(
     val category: String,
     val imageUrl: String?,
     val reviewCount: Int,
+    /** 아마존 전체 평점 수 (화면 표시용) */
+    val ratingCount: Int,
     val styles: Set<String>,
     val colors: Set<String>,
 )
@@ -61,6 +63,7 @@ fun Product.toSummary() = ProductSummaryResponse(
     category = category.name,
     imageUrl = imageUrl,
     reviewCount = reviewCount,
+    ratingCount = popularity(),
     styles = attributes.styles,
     colors = attributes.colors.map { it.name }.toSet(),
 )

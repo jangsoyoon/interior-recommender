@@ -93,6 +93,17 @@ class RankingPolicyTest {
     }
 
     @Test
+    fun `숨은 상품은 아마존 평점 수까지 본 인기도로 판정한다`() {
+        // 리뷰 1개만 남았지만 아마존 평점은 407개인 인기 이불 커버 (실제 사례)
+        val popular = Product(ProductId("R"), "Roore", Category("Duvet Cover Sets"), ProductAttributes(), reviewCount = 1, ratingCount = 407)
+        val candidates = listOf(popular, product("A", 1), product("B", 1), product("C", 1), product("D", 1))
+
+        // 분위수 = 1 + (407 - 1) × 0.2 = 82.2 → R은 숨은 상품이 아니다
+        assertThat(RankingPolicy.hiddenGemsAmong(candidates)).doesNotContain(ProductId("R"))
+        assertThat(popular.popularity()).isEqualTo(407)
+    }
+
+    @Test
     fun `리뷰 수 상위 20퍼센트에 들지 않는 상품이 숨은 상품이다`() {
         val candidates = listOf(
             product("A", 1), product("B", 1), product("C", 1), product("D", 1), product("E", 50),
