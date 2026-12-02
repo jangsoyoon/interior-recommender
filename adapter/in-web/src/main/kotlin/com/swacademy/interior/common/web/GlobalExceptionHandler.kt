@@ -1,6 +1,7 @@
 package com.swacademy.interior.common.web
 
 import com.swacademy.interior.analysis.domain.RoomAnalysisException
+import com.swacademy.interior.board.domain.BoardException
 import com.swacademy.interior.member.domain.MemberException
 import com.swacademy.interior.recommendation.domain.RecommendationException
 import org.slf4j.LoggerFactory
@@ -36,6 +37,13 @@ class GlobalExceptionHandler {
     fun handleMember(e: MemberException): ProblemDetail = when (e) {
         is MemberException.NotFound -> problem(ErrorCode.MEMBER_NOT_FOUND, e.message)
         is MemberException.Withdrawn -> problem(ErrorCode.MEMBER_WITHDRAWN, e.message)
+    }
+
+    @ExceptionHandler(BoardException::class)
+    fun handleBoard(e: BoardException): ProblemDetail = when (e) {
+        is BoardException.NotFound -> problem(ErrorCode.BOARD_NOT_FOUND, e.message)
+        is BoardException.NotOwner -> problem(ErrorCode.BOARD_NOT_OWNER, e.message)
+        is BoardException.ProductNotFound -> problem(ErrorCode.BOARD_PRODUCT_NOT_FOUND, e.message)
     }
 
     /** 도메인의 상태 전환 규칙 위반 (예: 이미 완료된 분석을 다시 완료) */

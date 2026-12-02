@@ -19,6 +19,8 @@ class FakeProductRepository : ProductRepository {
 
     override fun findById(id: ProductId): Product? = store[id]
 
+    override fun findAllByIds(ids: Collection<ProductId>): List<Product> = ids.mapNotNull { store[it] }
+
     override fun findRecommendableByCategory(category: Category): List<Product> =
         store.values.filter { it.belongsTo(category) }
 
