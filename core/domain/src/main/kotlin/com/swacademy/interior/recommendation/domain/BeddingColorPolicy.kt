@@ -76,13 +76,17 @@ object BeddingColorPolicy {
             result += ColorSuggestion(PaletteRole.SOFT_CONTRAST, it, "$temperature 공간과 같은 계열의 중립색이라 한 단계 깊이를 더해요")
         }
 
-        // ③ 포인트
+        // ③ 포인트 (온도 계산에는 포인트 색을 넣지 않는다: 작은 소품의 색이라 방 전체의 느낌을 바꾸지 않음)
         val allowDefaultAccent = room.styles.none { it in NO_DEFAULT_ACCENT_STYLES }
         accent(room, isWarm, allowDefaultAccent)?.takeIf { !used(it.color) }?.let { result += it }
         return result
     }
 
     private fun accent(room: RoomContext, isWarm: Boolean, allowDefault: Boolean): ColorSuggestion? {
+        // 소품의 포인트 색(침구·쿠션·커튼)이 있으면 그게 가장 직접적인 단서다
+        CHROMATIC.firstOrNull { it in room.accentColors }?.let {
+            return ColorSuggestion(PaletteRole.ACCENT, it, "공간 소품에 있는 $it 포인트를 침구로 이어 줘요")
+        }
         CHROMATIC.firstOrNull { it in room.colors }?.let {
             return ColorSuggestion(PaletteRole.ACCENT, it, "공간에 있는 $it 포인트를 침구로 한 번 더 이어 줘요")
         }

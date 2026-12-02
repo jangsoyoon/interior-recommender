@@ -126,6 +126,14 @@ object RankingPolicy {
     }
 
     /**
+     * 줄에 "숨은 상품" 표시를 붙일 상품. 줄에 들어간 숨은 상품 중 앞에서부터(점수 높은 순) maxBadges개만.
+     * 줄 구성(composeRow)과 나눈 이유: 90% 여유 때문에 숨은 상품이 더 들어갈 수 있는데,
+     * 그때 전부 표시하면 침대 줄처럼 6개 중 5개에 붙어 표시의 의미(눈여겨볼 발견)가 약해진다
+     */
+    fun hiddenGemBadges(row: List<Product>, hiddenGems: Set<ProductId>, maxBadges: Int = MAX_HIDDEN_PER_ROW): Set<ProductId> =
+        row.map { it.id }.filter { it in hiddenGems }.take(maxBadges).toSet()
+
+    /**
      * 같은 상품의 변형을 알아보는 열쇠: 브랜드 + 상품명(소문자, 글자·숫자만).
      * "Zinus Becky Wood Platform Bed Frame"이 사이즈별로 두 번 나오던 경우를 묶는다.
      * 브랜드가 없으면 "Wood Dining Chair"처럼 흔한 이름이 다른 상품과 겹칠 수 있어서 묶지 않는다 (상품 ID 그대로)

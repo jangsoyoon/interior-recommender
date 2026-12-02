@@ -2,7 +2,9 @@ package com.swacademy.interior
 
 import com.swacademy.interior.analysis.application.port.`in`.GetRoomAnalysisUseCase
 import com.swacademy.interior.recommendation.application.port.out.RoomContextPort
+import com.swacademy.interior.recommendation.domain.Category
 import com.swacademy.interior.recommendation.domain.RoomContext
+import com.swacademy.interior.recommendation.domain.RoomPiece
 import org.springframework.stereotype.Component
 
 /**
@@ -27,6 +29,10 @@ class RoomContextBridge(
             finishes = profile.finishes,
             materials = profile.materials,
             imageEmbedding = analysis.imageEmbedding(),
+            accentColors = profile.accentColors,
+            pieces = profile.furniture.map {
+                RoomPiece(Category(it.category), it.colors, it.finishes, it.materials)
+            },
         )
     }
 }

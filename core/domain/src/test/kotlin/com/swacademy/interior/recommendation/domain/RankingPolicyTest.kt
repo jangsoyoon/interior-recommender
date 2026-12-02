@@ -75,6 +75,14 @@ class RankingPolicyTest {
     }
 
     @Test
+    fun `숨은 상품 표시는 줄에서 앞의 두 개에만 붙인다`() {
+        val row = listOf(product("H1", 3), product("P1", 300), product("H2", 3), product("H3", 3), product("H4", 3))
+        val hidden = setOf(ProductId("H1"), ProductId("H2"), ProductId("H3"), ProductId("H4"))
+
+        assertThat(RankingPolicy.hiddenGemBadges(row, hidden)).containsExactlyInAnyOrder(ProductId("H1"), ProductId("H2"))
+    }
+
+    @Test
     fun `이미지 유사도는 카테고리 안에서 0에서 1로 정규화한다`() {
         val raw = mapOf(ProductId("A") to 0.20, ProductId("B") to 0.30, ProductId("C") to 0.25)
 

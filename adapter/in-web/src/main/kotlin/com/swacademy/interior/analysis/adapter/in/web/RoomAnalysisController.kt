@@ -6,6 +6,7 @@ import com.swacademy.interior.analysis.application.port.`in`.RecordRoomAnalysisR
 import com.swacademy.interior.analysis.application.port.`in`.RequestRoomAnalysisCommand
 import com.swacademy.interior.analysis.application.port.`in`.RequestRoomAnalysisUseCase
 import com.swacademy.interior.analysis.domain.RoomAnalysis
+import com.swacademy.interior.analysis.domain.RoomFurniture
 import com.swacademy.interior.analysis.domain.RoomProfile
 import jakarta.validation.Valid
 import jakarta.validation.constraints.NotBlank
@@ -83,10 +84,28 @@ data class RoomProfileRequest(
     val colors: Set<String> = emptySet(),
     val finishes: Set<String> = emptySet(),
     val materials: Set<String> = emptySet(),
+    /** 작은 소품의 포인트 색 */
+    val accentColors: Set<String> = emptySet(),
+    /** 사진 속 가구별 속성 */
+    val furniture: List<FurnitureRequest> = emptyList(),
     /** 공간 사진의 CLIP 벡터 (선택). 상품 이미지 임베딩과 같은 모델·차원 */
     val embedding: List<Float>? = null,
 ) {
-    fun toDomain() = RoomProfile(styles, colors, finishes, materials)
+    /** 가구 하나가 잘못돼 있어도(위치 범위 등) 나머지 분석 결과는 살린다 */
+    fun toDomain() = RoomProfile(
+        styles, colors, finishes, materials, accentColors,
+        furniture.mapNotNull { runCatching { it.toDomain() }.getOrNull() },
+    )
+}
+
+data class FurnitureRequest(
+    val category: String = "",
+    val colors: Set<String> = emptySet(),
+    val finishes: Set<String> = emptySet(),
+    val materials: Set<String> = emptySet(),
+    val box: List<Double>? = null,
+) {
+    fun toDomain() = RoomFurniture(category, colors, finishes, materials, box)
 }
 
 data class FailureRequest(@field:NotBlank val reason: String)

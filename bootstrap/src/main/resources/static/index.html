@@ -257,7 +257,10 @@ async function poll() {
     state.analysisDone = true;
     setStatus("공간 분석 완료", "done");
     const p = a.profile;
-    $("analysisChips").innerHTML = [...p.styles, ...p.colors, ...p.finishes, ...p.materials]
+    // 포인트 색과 사진 속 가구도 보여 준다 (예: "포인트 Green", "Beds: Dark Wood · Wood")
+    const accents = (p.accentColors || []).map(c => "포인트 " + c);
+    const pieces = (p.furniture || []).map(f => `${f.category}: ${[...f.finishes, ...f.materials].join(" · ") || [...f.colors].join(" · ")}`);
+    $("analysisChips").innerHTML = [...p.styles, ...p.colors, ...p.finishes, ...p.materials, ...accents, ...pieces]
       .map(v => `<span class="chip room">${esc(v)}</span>`).join("");
     $("roomPickSection").hidden = false;
     loadRoomPicks();

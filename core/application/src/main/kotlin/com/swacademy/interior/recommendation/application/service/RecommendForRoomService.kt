@@ -39,8 +39,9 @@ class RecommendForRoomService(
             .map { it to scoringStrategy.scoreForRoom(it, room, roomImage[it.id] ?: 0.0) }
             .sortedWith(RankingPolicy.byCompatibility)
 
-        val items = RankingPolicy.composeRow(ranked, command.limit, hiddenGems, score = { it.second.total() }) { it.first }
-            .map { (product, breakdown) -> RecommendedItem(product, breakdown, product.id in hiddenGems) }
+        val row = RankingPolicy.composeRow(ranked, command.limit, hiddenGems, score = { it.second.total() }) { it.first }
+        val badges = RankingPolicy.hiddenGemBadges(row.map { it.first }, hiddenGems)
+        val items = row.map { (product, breakdown) -> RecommendedItem(product, breakdown, product.id in badges) }
 
         return RoomRecommendation(command.analysisId, command.category, items, scoringStrategy.version)
     }

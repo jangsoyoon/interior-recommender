@@ -10,6 +10,9 @@ enum class ScoreKind {
     // 사용자 공간과의 어울림 (공간 사진 분석 결과가 있을 때만)
     ROOM_STYLE, ROOM_COLOR, ROOM_FINISH, ROOM_MATERIAL, ROOM_IMAGE,
 
+    // 사진 속 같은 품목 가구와 소재·마감이 같은지 (원목 침대 방 → 원목 침대)
+    ROOM_PIECE,
+
     // 학습 모델(SPiKE) 벡터의 가까움 (모델 파일이 있고 가중치가 0보다 클 때만)
     LEARNED,
 }
@@ -95,6 +98,12 @@ data class CompatibilityWeights(
      */
     val roomImage: Double = 15.0,
     /**
+     * 사진 속 같은 품목 가구와 소재·마감이 같으면. 기준 상품 없는 흐름에서만, roomOnlyScale 배.
+     * 근거: 방 꾸미기 공간 평가에서 원목 침대가 있는 방의 원목 침대 평균 1.80, 메탈 침대 1.43.
+     * 값(2)은 공간 마감(2)과 같은 무게로 시작한 임시값이다. 가구별 속성이 들어간 분석으로 공간 평가를 다시 해서 정한다
+     */
+    val roomPiece: Double = 2.0,
+    /**
      * 학습 모델(SPiKE) 유사도. 어울림 라벨(250개)로 효과를 재기 전까지 0 (꺼짐).
      * 팀원이 벡터를 넘겨주면 eval_fit_rules.py 로 0 / 3 / 6 / 10 을 비교해 정한다
      */
@@ -105,7 +114,7 @@ data class CompatibilityWeights(
 
 class WeightedCompatibilityScoring(
     private val weights: CompatibilityWeights = CompatibilityWeights(),
-    override val version: String = "rules-20261202-room",
+    override val version: String = "rules-20261202-piece2",
 ) : ScoringStrategy {
 
     override val usesLearnedSimilarity: Boolean get() = weights.learned > 0.0
@@ -154,7 +163,29 @@ class WeightedCompatibilityScoring(
                 add(ScoreComponent(ScoreKind.ROOM_IMAGE, weights.roomImage * roomImageSimilarity,
                     "공간 사진과 유사 %.2f".format(roomImageSimilarity)))
             }
+            pieceComponent(candidate, room)?.let { add(it) }
         })
+
+    /**
+     * 사진 속 같은 품목 가구와의 어울림. 가구 묶음(scope 가 _furniture)에만 적용한다.
+     *  - 마감이 같으면 전부, 소재만 같으면 절반: 거의 모든 원목 침대가 Wood 를 공유해서 소재만으로는 구분이 안 됐다.
+     *    짙은 원목 침대 사진이면 Dark Wood 침대가 앞서야 한다
+     *  - 소품(벽 장식·러그)에는 적용하지 않는다: 분위기 사진 속 액자 테두리와 상품 테두리를 비교해
+     *    캠프파이어 그림이 다시 올라왔다. 근거가 된 평가도 침대(원목 침대 방 → 원목 침대)다
+     */
+    private fun pieceComponent(candidate: Product, room: RoomContext): ScoreComponent? {
+        if (candidate.scope?.endsWith("_furniture") != true) return null
+        val piece = room.pieceOf(candidate.category) ?: return null
+        val finishes = piece.finishes intersect candidate.attributes.finishes
+        val materials = piece.materials intersect candidate.attributes.materials
+        val share = when {
+            finishes.isNotEmpty() -> 1.0
+            materials.isNotEmpty() -> 0.5
+            else -> return null
+        }
+        return ScoreComponent(ScoreKind.ROOM_PIECE, weights.roomPiece * weights.roomOnlyScale * share,
+            "공간 속 가구와 같은 ${(finishes.ifEmpty { materials }).joinToString("/")}")
+    }
 
     /**
      * 공간과의 어울림: 공간 스타일·색·마감·소재를 후보가 얼마나 공유하는지. 이유에는 "공간"을 붙인다.

@@ -5,8 +5,20 @@ import org.junit.jupiter.api.Test
 
 class BeddingColorPolicyTest {
 
-    private fun suggest(colors: Set<String>, styles: Set<String> = emptySet()) =
-        BeddingColorPolicy.suggest(RoomContext(styles = styles, colors = colors))
+    private fun suggest(colors: Set<String>, styles: Set<String> = emptySet(), accents: Set<String> = emptySet()) =
+        BeddingColorPolicy.suggest(RoomContext(styles = styles, colors = colors, accentColors = accents))
+
+    @Test
+    fun `소품의 포인트 색이 있으면 그 색을 포인트로 제안한다`() {
+        // 흰 방 + 테라코타 시트·세이지 쿠션·핑크 커튼 분위기 사진 (실제 사례)
+        val result = suggest(setOf("Brown", "Gray", "White", "Beige"), setOf("Minimalist", "Casual"), setOf("Orange", "Green", "Pink"))
+
+        assertThat(result.map { it.role to it.color }).containsExactly(
+            PaletteRole.TONAL to "White",
+            PaletteRole.SOFT_CONTRAST to "Beige",
+            PaletteRole.ACCENT to "Green",
+        )
+    }
 
     @Test
     fun `따뜻한 방은 가장 밝은 중립색, 베이지, 그린을 제안한다`() {

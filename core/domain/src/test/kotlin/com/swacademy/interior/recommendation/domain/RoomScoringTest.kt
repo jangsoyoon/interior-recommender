@@ -71,4 +71,38 @@ class RoomScoringTest {
 
         assertThat(RoomContext(colors = setOf("White", "Brown")).colorFitOf(twoColor)).isEqualTo(0.5)
     }
+
+    @Test
+    fun `사진 속 같은 품목 가구와 마감이 같으면 전부, 소재만 같으면 절반을 더 준다`() {
+        val beds = Category("Beds")
+        val room = RoomContext(pieces = listOf(RoomPiece(beds, materials = setOf("Wood"), finishes = setOf("Dark Wood"))))
+        fun bed(id: String, finish: String?, material: String) = Product(
+            ProductId(id), "bed $id", beds,
+            ProductAttributes(materials = setOf(material), finishes = setOfNotNull(finish)),
+            reviewCount = 1, scope = "bedroom_furniture",
+        )
+
+        // 가구 가중치 2 × 공간만 볼 때 배수 2 = 4 (마감 일치), 소재만 일치하면 절반
+        val darkWood = scoring.scoreForRoom(bed("D", "Dark Wood", "Wood"), room)
+        assertThat(darkWood.pointsOf(ScoreKind.ROOM_PIECE)).isEqualTo(4.0)
+        assertThat(darkWood.reasons()).contains("공간 속 가구와 같은 Dark Wood")
+        assertThat(scoring.scoreForRoom(bed("L", "Light Wood", "Wood"), room).pointsOf(ScoreKind.ROOM_PIECE)).isEqualTo(2.0)
+        assertThat(scoring.scoreForRoom(bed("M", null, "Metal"), room).pointsOf(ScoreKind.ROOM_PIECE)).isZero()
+    }
+
+    @Test
+    fun `사진 속 가구 점수는 가구에만 주고 다른 품목·소품에는 주지 않는다`() {
+        val room = RoomContext(pieces = listOf(
+            RoomPiece(Category("Beds"), materials = setOf("Wood"), finishes = setOf("Dark Wood")),
+            RoomPiece(Category("Wall Art"), materials = setOf("Wood"), finishes = setOf("Dark Wood")),
+        ))
+        val woodDesk = Product(ProductId("K"), "desk", Category("Desks"),
+            ProductAttributes(materials = setOf("Wood"), finishes = setOf("Dark Wood")), reviewCount = 1, scope = "office_furniture")
+        // 분위기 사진 액자와 테두리가 같아도 소품은 점수를 받지 않는다 (캠프파이어 그림이 올라오던 문제)
+        val framedArt = Product(ProductId("A"), "art", Category("Wall Art"),
+            ProductAttributes(materials = setOf("Wood"), finishes = setOf("Dark Wood")), reviewCount = 1, scope = "decor")
+
+        assertThat(scoring.scoreForRoom(woodDesk, room).pointsOf(ScoreKind.ROOM_PIECE)).isZero()
+        assertThat(scoring.scoreForRoom(framedArt, room).pointsOf(ScoreKind.ROOM_PIECE)).isZero()
+    }
 }

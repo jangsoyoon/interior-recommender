@@ -6,12 +6,16 @@ package com.swacademy.interior.recommendation.domain
  */
 class RoomContext(
     val styles: Set<String> = emptySet(),
-    /** 큰 색상 이름 (White, Brown 등) */
+    /** 큰 색상 이름 (White, Brown 등). 벽·바닥·큰 가구의 주된 색 */
     val colors: Set<String> = emptySet(),
     val finishes: Set<String> = emptySet(),
     val materials: Set<String> = emptySet(),
     /** 공간 사진의 이미지 벡터 (상품 이미지 임베딩과 같은 모델). 없으면 속성만으로 추천 */
     val imageEmbedding: FloatArray? = null,
+    /** 작은 소품(침구·쿠션·커튼)의 포인트 색 */
+    val accentColors: Set<String> = emptySet(),
+    /** 사진 속 가구들 (분위기 사진이 있으면 그 사진의 가구) */
+    val pieces: List<RoomPiece> = emptyList(),
 ) {
     fun hasImage(): Boolean = imageEmbedding != null
 
@@ -24,4 +28,15 @@ class RoomContext(
         if (productColors.isEmpty() || colors.isEmpty()) return 0.0
         return (productColors intersect colors).size.toDouble() / productColors.size
     }
+
+    /** 사진 속에 이 품목의 가구가 있으면 그 가구 (여러 개면 첫 번째) */
+    fun pieceOf(category: Category): RoomPiece? = pieces.firstOrNull { it.category == category }
 }
+
+/** 사진 속 가구 하나의 속성 (침대는 원목·Light Wood처럼) */
+class RoomPiece(
+    val category: Category,
+    val colors: Set<String> = emptySet(),
+    val finishes: Set<String> = emptySet(),
+    val materials: Set<String> = emptySet(),
+)

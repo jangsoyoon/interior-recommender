@@ -44,8 +44,9 @@ class SuggestBeddingColorsService(
                 .map { (product, breakdown) -> product to breakdown }
                 .filter { (product, _) -> product.attributes.shareOfBaseColor(suggestion.color) > 0.0 }
                 .sortedWith(byColorShare(suggestion.color).then(RankingPolicy.byCompatibility))
-            val items = RankingPolicy.composeRow(ranked, command.limitPerColor, hiddenGems, score = { it.second.total() }) { it.first }
-                .map { (product, breakdown) -> RecommendedItem(product, breakdown, product.id in hiddenGems) }
+            val row = RankingPolicy.composeRow(ranked, command.limitPerColor, hiddenGems, score = { it.second.total() }) { it.first }
+            val badges = RankingPolicy.hiddenGemBadges(row.map { it.first }, hiddenGems)
+            val items = row.map { (product, breakdown) -> RecommendedItem(product, breakdown, product.id in badges) }
             ColorPick(suggestion, items)
         }
         return BeddingColorSuggestion(command.analysisId, picks, scoringStrategy.version)

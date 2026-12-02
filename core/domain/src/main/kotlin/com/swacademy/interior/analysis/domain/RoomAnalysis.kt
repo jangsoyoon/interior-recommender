@@ -18,10 +18,57 @@ enum class AnalysisStatus { PENDING, PROCESSING, DONE, FAILED }
 /** 공간 사진에서 뽑은 속성. 상품 속성과 같은 표준 값 목록을 쓴다 (스타일 15종, 큰 색상, 마감 7종, 소재). */
 data class RoomProfile(
     val styles: Set<String> = emptySet(),
+    /** 공간의 주된 색 (벽·바닥·큰 가구) */
     val colors: Set<String> = emptySet(),
     val finishes: Set<String> = emptySet(),
     val materials: Set<String> = emptySet(),
+    /** 작은 소품(침구·쿠션·커튼·소품)의 포인트 색. 주된 색만 물으면 빠지는 테라코타·세이지 같은 색 */
+    val accentColors: Set<String> = emptySet(),
+    /** 사진 속 가구별 속성 (침대는 원목, 스탠드는 메탈처럼) */
+    val furniture: List<RoomFurniture> = emptyList(),
 )
+
+/**
+ * 사진 속 가구 하나.
+ * @param category 상품 카탈로그의 품목 이름 (Beds, Nightstands ...). 추천에서 같은 품목 후보와 비교한다
+ * @param box 사진 속 위치 [x0, y0, x1, y1] (왼쪽 위 ~ 오른쪽 아래, 0~1). 추구미 사진의 + 버튼용, 모르면 null
+ */
+data class RoomFurniture(
+    val category: String,
+    val colors: Set<String> = emptySet(),
+    val finishes: Set<String> = emptySet(),
+    val materials: Set<String> = emptySet(),
+    val box: List<Double>? = null,
+) {
+    init {
+        require(category.isNotBlank()) { "가구 품목이 비어 있습니다" }
+        require(box == null || (box.size == 4 && box.all { it in 0.0..1.0 } && box[0] < box[2] && box[1] < box[3])) {
+            "가구 위치는 0~1 사이의 [x0, y0, x1, y1] 이어야 합니다"
+        }
+    }
+
+    /**
+     * 배열 칼럼 한 칸에 담는 한 줄 표현: "Beds|Brown;Beige|Light Wood|Wood|0.1;0.5;0.8;0.95".
+     * 표준 값 목록에는 | 와 ; 가 없어서 구분자로 쓴다 (JSON 라이브러리나 별도 테이블 없이 저장)
+     */
+    internal fun encode(): String = listOf(
+        category,
+        colors.joinToString(";"),
+        finishes.joinToString(";"),
+        materials.joinToString(";"),
+        box?.joinToString(";").orEmpty(),
+    ).joinToString("|")
+
+    companion object {
+        /** 읽을 수 없는 줄은 버린다 (null) */
+        internal fun decode(line: String): RoomFurniture? = runCatching {
+            val parts = line.split("|")
+            fun set(i: Int) = parts.getOrNull(i)?.split(";")?.filter { it.isNotBlank() }?.toSet().orEmpty()
+            val box = parts.getOrNull(4)?.takeIf { it.isNotBlank() }?.split(";")?.map { it.toDouble() }
+            RoomFurniture(parts[0], set(1), set(2), set(3), box)
+        }.getOrNull()
+    }
+}
 
 /**
  * 공간 사진 분석 작업. 도메인 엔티티와 JPA 엔티티를 통합한다 (어노테이션은 메타데이터).
@@ -72,6 +119,15 @@ class RoomAnalysis private constructor(
     @Column(name = "materials", nullable = false)
     protected var materials: Array<String> = emptyArray()
 
+    @JdbcTypeCode(SqlTypes.ARRAY)
+    @Column(name = "accent_colors", nullable = false)
+    protected var accentColors: Array<String> = emptyArray()
+
+    /** 가구마다 한 줄 (RoomFurniture.encode) */
+    @JdbcTypeCode(SqlTypes.ARRAY)
+    @Column(name = "furniture", nullable = false)
+    protected var furniture: Array<String> = emptyArray()
+
     /**
      * 공간 사진의 CLIP 이미지 벡터 (상품 이미지 임베딩과 같은 모델·차원, 길이 1로 정규화).
      * float32 리틀엔디안 바이트로 저장한다 (배열 칼럼보다 단순하고 어느 언어에서도 읽기 쉬움)
@@ -97,6 +153,8 @@ class RoomAnalysis private constructor(
         colors = profile.colors.toTypedArray()
         finishes = profile.finishes.toTypedArray()
         materials = profile.materials.toTypedArray()
+        accentColors = profile.accentColors.toTypedArray()
+        furniture = profile.furniture.map { it.encode() }.toTypedArray()
         imageEmbeddingBytes = embedding?.let { toBytes(it) }
         status = AnalysisStatus.DONE
         completedAt = at
@@ -113,7 +171,14 @@ class RoomAnalysis private constructor(
 
     /** 분석이 끝났을 때만 공간 속성이 있다 */
     fun profile(): RoomProfile? =
-        if (isDone()) RoomProfile(styles.toSet(), colors.toSet(), finishes.toSet(), materials.toSet()) else null
+        if (isDone()) {
+            RoomProfile(
+                styles.toSet(), colors.toSet(), finishes.toSet(), materials.toSet(),
+                accentColors.toSet(), furniture.mapNotNull { RoomFurniture.decode(it) },
+            )
+        } else {
+            null
+        }
 
     /** 분석이 끝났고 워커가 벡터를 보낸 경우에만 있다 */
     fun imageEmbedding(): FloatArray? = if (isDone()) imageEmbeddingBytes?.let { toFloats(it) } else null
