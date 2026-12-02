@@ -1,5 +1,6 @@
 package com.swacademy.interior.recommendation.adapter.`in`.web
 
+import com.swacademy.interior.member.adapter.`in`.web.MemberPrincipal
 import com.swacademy.interior.recommendation.application.port.`in`.BrowseCatalogUseCase
 import com.swacademy.interior.recommendation.application.port.`in`.ExportDayQuery
 import com.swacademy.interior.recommendation.application.port.`in`.ExportInteractionsUseCase
@@ -16,6 +17,7 @@ import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Size
 import org.springframework.format.annotation.DateTimeFormat
 import org.springframework.http.ResponseEntity
+import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
@@ -70,8 +72,13 @@ class InteractionEventController(
     private val recordInteractions: RecordInteractionsUseCase,
 ) {
     @PostMapping
-    fun record(@Valid @RequestBody request: InteractionBatchRequest): ResponseEntity<Map<String, Int>> {
-        val saved = recordInteractions.record(request.events.map { it.toDomain() })
+    fun record(
+        @Valid @RequestBody request: InteractionBatchRequest,
+        @AuthenticationPrincipal principal: MemberPrincipal?,
+    ): ResponseEntity<Map<String, Int>> {
+        // 로그인했으면 화면이 보낸 userId 대신 서버가 아는 회원 가명 키로 기록한다 (화면 값을 믿지 않음)
+        val userId = principal?.interactionKey()
+        val saved = recordInteractions.record(request.events.map { it.toDomain(userId) })
         return ResponseEntity.accepted().body(mapOf("received" to request.events.size, "saved" to saved))
     }
 }
@@ -95,11 +102,11 @@ data class InteractionEventRequest(
     @field:NotBlank val modelVersion: String,
     val context: Map<String, String> = emptyMap(),
 ) {
-    fun toDomain() = InteractionEvent(
+    fun toDomain(userIdOverride: String? = null) = InteractionEvent(
         eventId = eventId,
         type = InteractionType.valueOf(eventType.uppercase()),
         occurredAt = occurredAt,
-        userId = userId,
+        userId = userIdOverride ?: userId,
         sessionId = sessionId,
         recommendationId = recommendationId,
         itemId = ProductId(itemId),

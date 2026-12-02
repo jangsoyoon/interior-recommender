@@ -18,4 +18,7 @@ enum class ErrorCode(val code: String, val status: HttpStatus, val title: String
 
     ANALYSIS_NOT_FOUND("ANA-404-001", HttpStatus.NOT_FOUND, "분석을 찾을 수 없습니다"),
     INVALID_PHOTO("ANA-400-001", HttpStatus.BAD_REQUEST, "사진을 처리할 수 없습니다"),
+
+    MEMBER_NOT_FOUND("MEM-404-001", HttpStatus.NOT_FOUND, "회원을 찾을 수 없습니다"),
+    MEMBER_WITHDRAWN("MEM-410-001", HttpStatus.GONE, "탈퇴한 회원입니다"),
 }

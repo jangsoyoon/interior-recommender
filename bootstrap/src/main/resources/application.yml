@@ -39,6 +39,10 @@ interior:
   photo-storage:
     # 업로드 사진 저장 폴더. 파이썬 워커도 같은 경로를 읽는다
     root: ${INTERIOR_PHOTO_DIR:./data/photos}
+  internal:
+    # 워커·배치가 /internal API를 부를 때 X-Internal-Token 헤더로 보내는 값. 비우면 /internal 은 모두 거절
+    # 값은 환경 변수로만 넣는다 (저장소에 커밋 금지). 파이썬 쪽 interior-data/.env 에도 같은 값
+    token: ${INTERIOR_INTERNAL_TOKEN:}
 
 management:
   endpoints:

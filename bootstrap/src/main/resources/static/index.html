@@ -65,7 +65,10 @@
 </head>
 <body>
 <header>
-  <h1>어울림 추천</h1>
+  <div class="row" style="justify-content: space-between">
+    <h1>어울림 추천</h1>
+    <div id="account" class="row"></div>
+  </div>
   <p>내 공간 사진으로 시작하거나, 전체 상품에서 골라 어울리는 가구·소품을 품목별로 추천받아요.</p>
 </header>
 
@@ -139,7 +142,13 @@
 const $ = (id) => document.getElementById(id);
 // 상품명·브랜드 같은 데이터는 화면에 넣기 전에 이스케이프한다
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const state = { tab: "photo", analysisId: null, analysisDone: false, anchor: null, saved: new Set(), categories: [] };
+const state = { tab: "photo", analysisId: null, analysisDone: false, anchor: null, saved: new Set(), categories: [], member: null, providers: [] };
+
+// 로그인 세션을 쓰므로 상태를 바꾸는 요청에는 CSRF 토큰(쿠키 XSRF-TOKEN)을 헤더로 보낸다
+function csrfHeaders() {
+  const m = document.cookie.match(/(?:^|; )XSRF-TOKEN=([^;]+)/);
+  return m ? { "X-XSRF-TOKEN": decodeURIComponent(m[1]) } : {};
+}
 
 // 색 이름 → 화면에 보여 줄 견본 색
 const SWATCH = {
@@ -215,6 +224,7 @@ function productCard(item, { ctx, position, surface, selectable, onSelect }) {
     };
     el.querySelector('[data-a="save"]').onclick = (e) => {
       if (state.saved.has(item.itemId)) return;
+      if (!state.member) { askLogin(); return; }  // 저장은 로그인한 회원만
       state.saved.add(item.itemId); track(ctx, "save", item, position, surface);
       e.target.textContent = "저장됨"; e.target.classList.add("saved");
     };
@@ -234,7 +244,7 @@ async function analyze() {
   $("roomPickSection").hidden = true; $("resultSection").hidden = true; $("analysisChips").innerHTML = "";
   $("beddingSection").hidden = true; $("decorSection").hidden = true;
   setStatus("사진을 올리는 중...", "");
-  const resp = await fetch("/api/v1/room-analyses", { method: "POST", body: form });
+  const resp = await fetch("/api/v1/room-analyses", { method: "POST", body: form, headers: csrfHeaders() });
   const body = await resp.json();
   if (!resp.ok) { setStatus(body.detail || "업로드에 실패했어요.", "failed"); return; }
   state.analysisId = body.analysisId; state.analysisDone = false;
@@ -343,7 +353,7 @@ async function selectAnchor(p) {
   const body = { anchorItemId: p.itemId, topN: 6 };
   if (state.tab === "photo" && state.analysisDone) body.analysisId = state.analysisId;
   const resp = await fetch("/api/v1/recommendations", {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    method: "POST", headers: { "Content-Type": "application/json", ...csrfHeaders() }, body: JSON.stringify(body),
   });
   const r = await resp.json();
   if (!resp.ok) { $("recommendInfo").textContent = r.detail || "추천에 실패했어요."; return; }
@@ -359,8 +369,56 @@ async function selectAnchor(p) {
   flush();
 }
 
+// ── 계정: 로그인 상태, 로그인 전 가명 ID 연결 ──
+const PROVIDER_LABEL = { kakao: "카카오로 로그인", google: "Google로 로그인" };
+
+async function loadAccount() {
+  const resp = await fetch("/api/v1/me");  // 첫 요청이 CSRF 쿠키도 받아 온다
+  if (resp.ok) {
+    state.member = await resp.json();
+    // 로그인 전에 이 브라우저에서 남긴 기록을 회원에 연결 (한 번만)
+    if (!localStorage.getItem("interior.linked")) {
+      const link = await fetch("/api/v1/me/anonymous-links", {
+        method: "POST", headers: { "Content-Type": "application/json", ...csrfHeaders() },
+        body: JSON.stringify({ anonymousId: userId }),
+      });
+      if (link.ok) localStorage.setItem("interior.linked", "1");
+    }
+  } else {
+    state.member = null;
+    state.providers = await (await fetch("/api/v1/auth/providers")).json();
+  }
+  renderAccount();
+}
+
+function renderAccount() {
+  const box = $("account");
+  if (state.member) {
+    box.innerHTML = `<span class="muted">${esc(state.member.nickname)} 님</span><button id="logoutBtn">로그아웃</button>`;
+    $("logoutBtn").onclick = async () => {
+      await fetch("/api/v1/logout", { method: "POST", headers: csrfHeaders() });
+      location.href = "/";
+    };
+  } else if (state.providers.length) {
+    box.innerHTML = state.providers
+      .map(p => `<a class="chip" href="${esc(p.loginUrl)}">${esc(PROVIDER_LABEL[p.id] || p.id)}</a>`).join("");
+  } else {
+    box.innerHTML = `<span class="muted">로그인 설정 없음</span>`;
+  }
+}
+
+function askLogin() {
+  const first = state.providers[0];
+  if (!first) { alert("저장하려면 로그인이 필요해요. (지금은 로그인 설정이 꺼져 있어요)"); return; }
+  if (confirm("저장하려면 로그인해 주세요. 로그인 전에 본 상품과 올린 사진은 그대로 이어져요.")) {
+    flush(true);
+    location.href = first.loginUrl;
+  }
+}
+
 // ── 시작 ──
 async function init() {
+  await loadAccount();
   const cats = await (await fetch("/api/v1/categories/anchors")).json();
   state.categories = cats;
   // 방 꾸미기 카탈로그가 있으면 침대부터, 다이닝만 있으면 식탁부터
