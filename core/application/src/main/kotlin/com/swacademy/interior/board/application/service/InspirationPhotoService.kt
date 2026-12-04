@@ -10,6 +10,7 @@ import com.swacademy.interior.analysis.domain.RoomAnalysis
 import com.swacademy.interior.analysis.domain.RoomAnalysisException
 import com.swacademy.interior.board.application.port.`in`.AddInspirationPhotoCommand
 import com.swacademy.interior.board.application.port.`in`.InspirationPhotoUseCase
+import com.swacademy.interior.board.application.port.`in`.PhotoPiece
 import com.swacademy.interior.board.application.port.out.BoardRepository
 import com.swacademy.interior.board.domain.BoardException
 import org.springframework.stereotype.Service
@@ -47,14 +48,26 @@ class InspirationPhotoService(
 
     @Transactional(readOnly = true)
     override fun photo(boardId: String, analysisId: String, viewerId: String?): StoredPhoto {
+        val analysis = visiblePhoto(boardId, analysisId, viewerId)
+        return photoStorage.read(analysis.roomPhotoPath) ?: throw BoardException.PhotoNotFound(analysisId)
+    }
+
+    @Transactional(readOnly = true)
+    override fun piece(boardId: String, analysisId: String, index: Int, viewerId: String?): PhotoPiece {
+        val analysis = visiblePhoto(boardId, analysisId, viewerId)
+        val profile = analysis.profile() ?: throw BoardException.PhotoNotAnalyzed(analysisId)
+        val furniture = profile.furniture.getOrNull(index) ?: throw BoardException.PieceNotFound(analysisId, index)
+        return PhotoPiece(furniture, analysis.furnitureEmbedding(index))
+    }
+
+    /** 보드를 볼 수 있고 그 보드에 붙은 사진의 분석. 아니면 없는 것처럼 */
+    private fun visiblePhoto(boardId: String, analysisId: String, viewerId: String?): RoomAnalysis {
         val board = boards.visibleBoard(boardId, viewerId)
         if (!board.hasPhoto(analysisId)) throw BoardException.PhotoNotFound(analysisId)
-
-        val analysis = try {
+        return try {
             getAnalysis.get(analysisId)
         } catch (e: RoomAnalysisException.NotFound) {
             throw BoardException.PhotoNotFound(analysisId)
         }
-        return photoStorage.read(analysis.roomPhotoPath) ?: throw BoardException.PhotoNotFound(analysisId)
     }
 }

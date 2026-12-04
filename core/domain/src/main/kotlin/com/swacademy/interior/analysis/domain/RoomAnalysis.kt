@@ -11,6 +11,7 @@ import org.hibernate.type.SqlTypes
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.time.Instant
+import java.util.Base64
 import java.util.UUID
 
 enum class AnalysisStatus { PENDING, PROCESSING, DONE, FAILED }
@@ -135,6 +136,14 @@ class RoomAnalysis private constructor(
     @Column(name = "image_embedding")
     protected var imageEmbeddingBytes: ByteArray? = null
 
+    /**
+     * 사진 속 가구마다 그 위치(box)를 잘라 만든 CLIP 벡터. furniture 와 같은 순서, 한 칸에 하나 (없으면 빈 문자열).
+     * float32 리틀엔디안 바이트를 Base64 로 담는다. 분석 조회 응답(속성)에는 섞지 않는다
+     */
+    @JdbcTypeCode(SqlTypes.ARRAY)
+    @Column(name = "furniture_embeddings", nullable = false)
+    protected var furnitureEmbeddings: Array<String> = emptyArray()
+
     fun startProcessing() {
         check(status == AnalysisStatus.PENDING) { transitionError("PROCESSING") }
         status = AnalysisStatus.PROCESSING
@@ -143,12 +152,22 @@ class RoomAnalysis private constructor(
     /**
      * 워커가 분석을 끝냈을 때. PENDING에서 바로 완료하는 것도 허용 (워커가 시작 알림을 생략한 경우)
      * @param embedding 공간 사진의 이미지 벡터 (없으면 속성만으로 추천)
+     * @param furnitureEmbeddings 가구별 잘라낸 사진의 벡터. 비우거나 profile.furniture 와 같은 개수 (가구마다 없으면 null)
      */
-    fun complete(profile: RoomProfile, embedding: FloatArray? = null, at: Instant = Instant.now()) {
+    fun complete(
+        profile: RoomProfile,
+        embedding: FloatArray? = null,
+        at: Instant = Instant.now(),
+        furnitureEmbeddings: List<FloatArray?> = emptyList(),
+    ) {
         check(status == AnalysisStatus.PENDING || status == AnalysisStatus.PROCESSING) { transitionError("DONE") }
-        require(embedding == null || (embedding.isNotEmpty() && embedding.all { it.isFinite() })) {
+        require(embedding == null || isUsable(embedding)) {
             "이미지 벡터가 비어 있거나 숫자가 아닌 값이 있습니다"
         }
+        require(furnitureEmbeddings.isEmpty() || furnitureEmbeddings.size == profile.furniture.size) {
+            "가구 벡터 개수(${furnitureEmbeddings.size})가 가구 수(${profile.furniture.size})와 다릅니다"
+        }
+        require(furnitureEmbeddings.all { it == null || isUsable(it) }) { "가구 벡터가 비어 있거나 숫자가 아닌 값이 있습니다" }
         styles = profile.styles.toTypedArray()
         colors = profile.colors.toTypedArray()
         finishes = profile.finishes.toTypedArray()
@@ -156,6 +175,9 @@ class RoomAnalysis private constructor(
         accentColors = profile.accentColors.toTypedArray()
         furniture = profile.furniture.map { it.encode() }.toTypedArray()
         imageEmbeddingBytes = embedding?.let { toBytes(it) }
+        this.furnitureEmbeddings = furnitureEmbeddings
+            .map { v -> v?.let { Base64.getEncoder().encodeToString(toBytes(it)) }.orEmpty() }
+            .toTypedArray()
         status = AnalysisStatus.DONE
         completedAt = at
     }
@@ -183,6 +205,13 @@ class RoomAnalysis private constructor(
     /** 분석이 끝났고 워커가 벡터를 보낸 경우에만 있다 */
     fun imageEmbedding(): FloatArray? = if (isDone()) imageEmbeddingBytes?.let { toFloats(it) } else null
 
+    /** index 번째 가구(profile().furniture 순서)를 잘라 만든 벡터. 분석 전이거나 없으면 null */
+    fun furnitureEmbedding(index: Int): FloatArray? {
+        if (!isDone()) return null
+        val encoded = furnitureEmbeddings.getOrNull(index)?.takeIf { it.isNotEmpty() } ?: return null
+        return runCatching { toFloats(Base64.getDecoder().decode(encoded)) }.getOrNull()
+    }
+
     private fun transitionError(target: String) = "분석 $id: $status 에서 $target 로 바꿀 수 없습니다"
 
     override fun equals(other: Any?): Boolean = other is RoomAnalysis && other.id == id
@@ -193,6 +222,8 @@ class RoomAnalysis private constructor(
 
         fun request(id: String, roomPhotoPath: String, moodPhotoPath: String?, at: Instant = Instant.now()) =
             RoomAnalysis(id, roomPhotoPath, moodPhotoPath, at)
+
+        private fun isUsable(v: FloatArray): Boolean = v.isNotEmpty() && v.all { it.isFinite() }
 
         private fun toBytes(v: FloatArray): ByteArray =
             ByteBuffer.allocate(v.size * 4).order(ByteOrder.LITTLE_ENDIAN).also { b -> v.forEach { b.putFloat(it) } }.array()

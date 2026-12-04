@@ -50,6 +50,12 @@ interface ScoringStrategy {
      * @param roomImageSimilarity 후보 카테고리 안에서 0~1로 정규화한 공간 사진과의 이미지 유사도
      */
     fun scoreForRoom(candidate: Product, room: RoomContext, roomImageSimilarity: Double = 0.0): ScoreBreakdown
+
+    /**
+     * 사진 속 가구 하나와 비슷한 상품 (추구미 사진의 + 버튼). 기준이 상품이 아니라 사진 속 가구다
+     * @param pieceImageSimilarity 후보 품목 안에서 0~1로 정규화한, 가구를 잘라낸 사진과 상품 사진의 유사도
+     */
+    fun scoreForPiece(candidate: Product, piece: RoomPiece, pieceImageSimilarity: Double = 0.0): ScoreBreakdown
 }
 
 /**
@@ -152,6 +158,33 @@ class WeightedCompatibilityScoring(
                     "공간 사진과 유사 %.2f".format(roomImageSimilarity)))
             }
             pieceComponent(candidate, room)?.let { add(it) }
+        })
+
+    /**
+     * 사진 속 가구와 비슷한 상품. 비중은 기준 상품 추천과 같다 (이미지 10, 색 3, 마감 2, 소재 1.5).
+     *  - 사진이 주인공이다: 메시 의자인지 벨벳 의자인지 같은 종류 차이는 태그에 없고 사진에는 있다
+     *    (데이터 세션 책상 의자 분석: 종류 태그 하나로는 사진 속 방과의 어울림을 못 가른다)
+     *  - 스타일·가격·브랜드는 사진 속 가구에서 알 수 없어 보지 않는다
+     *  - 사람 판단 평가 전의 출발값이다. 책상 의자·침대 과제로 다시 잰다
+     */
+    override fun scoreForPiece(candidate: Product, piece: RoomPiece, pieceImageSimilarity: Double): ScoreBreakdown =
+        ScoreBreakdown(buildList {
+            val c = candidate.attributes
+            if (pieceImageSimilarity > 0.0) {
+                add(ScoreComponent(ScoreKind.IMAGE, weights.image * pieceImageSimilarity,
+                    "사진 속 가구와 유사 %.2f".format(pieceImageSimilarity)))
+            }
+            val sharedColors = c.colors.map { it.base }.filter { it in piece.colors }.distinct()
+            if (sharedColors.isNotEmpty() && piece.colors.isNotEmpty()) {
+                add(ScoreComponent(ScoreKind.COLOR, weights.color * sharedColors.size / piece.colors.size,
+                    "같은 색 ${sharedColors.joinToString("/")}"))
+            }
+            (piece.finishes intersect c.finishes).takeIf { it.isNotEmpty() }?.let {
+                add(ScoreComponent(ScoreKind.FINISH, weights.finish, "같은 마감 ${it.joinToString("/")}"))
+            }
+            (piece.materials intersect c.materials).takeIf { it.isNotEmpty() }?.let {
+                add(ScoreComponent(ScoreKind.MATERIAL, weights.material, "같은 소재 ${it.joinToString("/")}"))
+            }
         })
 
     /**

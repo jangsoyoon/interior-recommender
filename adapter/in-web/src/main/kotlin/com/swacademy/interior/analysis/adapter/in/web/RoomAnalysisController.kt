@@ -68,7 +68,13 @@ class RoomAnalysisWorkerController(
 
     @PostMapping("/{analysisId}/result")
     fun result(@PathVariable analysisId: String, @RequestBody profile: RoomProfileRequest): ResponseEntity<Unit> {
-        recordResult.complete(analysisId, profile.toDomain(), profile.embedding?.toFloatArray())
+        val furniture = profile.usableFurniture()
+        recordResult.complete(
+            analysisId,
+            profile.toDomain(furniture.map { it.first }),
+            profile.embedding?.toFloatArray(),
+            furniture.map { it.second }.takeIf { pieces -> pieces.any { it != null } }.orEmpty(),
+        )
         return ResponseEntity.noContent().build()
     }
 
@@ -91,11 +97,15 @@ data class RoomProfileRequest(
     /** 공간 사진의 CLIP 벡터 (선택). 상품 이미지 임베딩과 같은 모델·차원 */
     val embedding: List<Float>? = null,
 ) {
-    /** 가구 하나가 잘못돼 있어도(위치 범위 등) 나머지 분석 결과는 살린다 */
-    fun toDomain() = RoomProfile(
-        styles, colors, finishes, materials, accentColors,
-        furniture.mapNotNull { runCatching { it.toDomain() }.getOrNull() },
-    )
+    /**
+     * 가구 하나가 잘못돼 있어도(위치 범위 등) 나머지 분석 결과는 살린다.
+     * 가구와 그 가구의 벡터를 쌍으로 걸러서 순서가 어긋나지 않게 한다
+     */
+    fun usableFurniture(): List<Pair<RoomFurniture, FloatArray?>> =
+        furniture.mapNotNull { f -> runCatching { f.toDomain() to f.embedding?.takeIf { it.isNotEmpty() }?.toFloatArray() }.getOrNull() }
+
+    fun toDomain(pieces: List<RoomFurniture> = usableFurniture().map { it.first }) =
+        RoomProfile(styles, colors, finishes, materials, accentColors, pieces)
 }
 
 data class FurnitureRequest(
@@ -104,6 +114,8 @@ data class FurnitureRequest(
     val finishes: Set<String> = emptySet(),
     val materials: Set<String> = emptySet(),
     val box: List<Double>? = null,
+    /** 이 가구 위치(box)를 잘라 만든 CLIP 벡터 (선택). 추구미 사진의 "+ 비슷한 상품"에 쓴다 */
+    val embedding: List<Float>? = null,
 ) {
     fun toDomain() = RoomFurniture(category, colors, finishes, materials, box)
 }

@@ -48,6 +48,38 @@ class RoomAnalysisTest {
         assertThat(analysis.profile()).isNull()
     }
 
+    private val bed = RoomFurniture("Beds", box = listOf(0.1, 0.5, 0.8, 0.95))
+    private val lamp = RoomFurniture("Table Lamps")
+
+    @Test
+    fun `가구별 벡터는 가구 순서대로 꺼낼 수 있고, 없는 가구는 null`() {
+        val analysis = newAnalysis()
+
+        analysis.complete(RoomProfile(furniture = listOf(bed, lamp)), furnitureEmbeddings = listOf(floatArrayOf(0.6f, 0.8f), null))
+
+        assertThat(analysis.furnitureEmbedding(0)).containsExactly(0.6f, 0.8f)
+        assertThat(analysis.furnitureEmbedding(1)).isNull()
+        assertThat(analysis.furnitureEmbedding(2)).isNull()
+    }
+
+    @Test
+    fun `가구 벡터 개수가 가구 수와 다르거나 숫자가 아니면 거절한다`() {
+        assertThatThrownBy {
+            newAnalysis().complete(RoomProfile(furniture = listOf(bed, lamp)), furnitureEmbeddings = listOf(floatArrayOf(1f)))
+        }.isInstanceOf(IllegalArgumentException::class.java)
+        assertThatThrownBy {
+            newAnalysis().complete(RoomProfile(furniture = listOf(bed)), furnitureEmbeddings = listOf(floatArrayOf(Float.NaN)))
+        }.isInstanceOf(IllegalArgumentException::class.java)
+    }
+
+    @Test
+    fun `분석 전에는 가구 벡터가 없고, 가구 벡터 없이 완료해도 된다`() {
+        assertThat(newAnalysis().furnitureEmbedding(0)).isNull()
+
+        val analysis = newAnalysis().apply { complete(RoomProfile(furniture = listOf(bed))) }
+        assertThat(analysis.furnitureEmbedding(0)).isNull()
+    }
+
     @Test
     fun `완료된 분석은 다시 완료하거나 실패로 바꿀 수 없다`() {
         val analysis = newAnalysis()

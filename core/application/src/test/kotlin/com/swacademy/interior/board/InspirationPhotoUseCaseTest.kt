@@ -2,6 +2,9 @@ package com.swacademy.interior.board
 
 import com.swacademy.interior.analysis.application.port.`in`.GetRoomAnalysisUseCase
 import com.swacademy.interior.analysis.application.port.`in`.PhotoUpload
+import com.swacademy.interior.analysis.application.port.`in`.RecordRoomAnalysisResultUseCase
+import com.swacademy.interior.analysis.domain.RoomFurniture
+import com.swacademy.interior.analysis.domain.RoomProfile
 import com.swacademy.interior.analysis.application.port.out.AnalysisJobQueuePort
 import com.swacademy.interior.analysis.application.port.out.PhotoKind
 import com.swacademy.interior.analysis.application.port.out.PhotoStoragePort
@@ -35,6 +38,7 @@ class InspirationPhotoUseCaseTest {
     private val analyses = RoomAnalysisService(InMemoryRoomAnalysisRepository(), storage, queue)
 
     private val analysisView: GetRoomAnalysisUseCase = analyses
+    private val worker: RecordRoomAnalysisResultUseCase = analyses
     private val manage: ManageBoardUseCase = BoardService(boards, FakeProductRepository(), analyses)
     private val photos: InspirationPhotoUseCase = InspirationPhotoService(boards, analyses, analyses, analyses, storage)
 
@@ -138,6 +142,37 @@ class InspirationPhotoUseCaseTest {
 
         assertThatThrownBy { photos.remove(other, board.id, analysis.id) }.isInstanceOf(BoardException.NotOwner::class.java)
         assertThat(storage.storedCount()).isEqualTo(1)
+    }
+
+    private val chair = RoomFurniture("Chairs", colors = setOf("Brown"), box = listOf(0.1, 0.4, 0.3, 0.9))
+    private val lamp = RoomFurniture("Table Lamps")
+
+    @Test
+    fun `분석이 끝난 사진에서는 가구와 그 가구를 잘라낸 벡터를 꺼낼 수 있다`() {
+        val board = inspirationBoard()
+        val analysis = upload(board.id)
+        worker.complete(analysis.id, RoomProfile(furniture = listOf(chair, lamp)), null, listOf(floatArrayOf(0.6f, 0.8f), null))
+
+        val first = photos.piece(board.id, analysis.id, 0, me)
+        val second = photos.piece(board.id, analysis.id, 1, me)
+
+        assertThat(first.furniture.category).isEqualTo("Chairs")
+        assertThat(first.image).containsExactly(0.6f, 0.8f)
+        assertThat(second.image).isNull()
+        assertThatThrownBy { photos.piece(board.id, analysis.id, 2, me) }.isInstanceOf(BoardException.PieceNotFound::class.java)
+    }
+
+    @Test
+    fun `분석 전이면 가구를 꺼낼 수 없고, 비공개 보드의 가구는 남에게 보이지 않는다`() {
+        val board = inspirationBoard()
+        val analysis = upload(board.id)
+
+        assertThatThrownBy { photos.piece(board.id, analysis.id, 0, me) }.isInstanceOf(BoardException.PhotoNotAnalyzed::class.java)
+
+        worker.complete(analysis.id, RoomProfile(furniture = listOf(chair)))
+        assertThatThrownBy { photos.piece(board.id, analysis.id, 0, other) }.isInstanceOf(BoardException.NotFound::class.java)
+        manage.publish(me, board.id)
+        assertThat(photos.piece(board.id, analysis.id, 0, other).furniture.category).isEqualTo("Chairs")
     }
 
     @Test

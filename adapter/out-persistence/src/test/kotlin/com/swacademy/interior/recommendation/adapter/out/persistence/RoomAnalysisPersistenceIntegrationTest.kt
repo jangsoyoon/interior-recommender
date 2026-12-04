@@ -65,6 +65,23 @@ class RoomAnalysisPersistenceIntegrationTest {
     }
 
     @Test
+    fun `가구별 잘라낸 사진 벡터가 가구 순서대로 저장된다`() {
+        val id = RoomAnalysis.newId()
+        repository.save(RoomAnalysis.request(id, "/photos/$id/room.jpg", null))
+        val chair = RoomFurniture("Chairs", box = listOf(0.1, 0.4, 0.3, 0.9))
+        val lamp = RoomFurniture("Table Lamps")
+        val vector = FloatArray(512) { it / 512f }
+
+        tx.executeWithoutResult {
+            repository.findById(id)!!.complete(RoomProfile(furniture = listOf(chair, lamp)), furnitureEmbeddings = listOf(vector, null))
+        }
+
+        val loaded = repository.findById(id)!!
+        assertThat(loaded.furnitureEmbedding(0)).containsExactly(*vector)
+        assertThat(loaded.furnitureEmbedding(1)).isNull()
+    }
+
+    @Test
     fun `없는 분석은 null이다`() {
         assertThat(repository.findById("nope")).isNull()
     }

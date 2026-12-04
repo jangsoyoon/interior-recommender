@@ -194,4 +194,9 @@ sealed class BoardException(message: String) : RuntimeException(message) {
 
     /** 이 보드에 없는 사진 (다른 보드의 사진 번호로 파일을 꺼내 보지 못하게) */
     class PhotoNotFound(val analysisId: String) : BoardException("사진을 찾을 수 없습니다")
+
+    /** 사진 분석이 아직 안 끝났거나 실패해서 사진 속 가구를 모른다 */
+    class PhotoNotAnalyzed(val analysisId: String) : BoardException("사진 분석이 아직 끝나지 않았습니다")
+
+    class PieceNotFound(val analysisId: String, val index: Int) : BoardException("사진 속 가구를 찾을 수 없습니다")
 }

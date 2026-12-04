@@ -65,7 +65,13 @@
   .board-chip { padding: 8px 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); cursor: pointer; font-size: 13px; }
   .board-chip.active { background: var(--accent); color: var(--surface); border-color: var(--accent); }
   .lock { font-size: 11px; opacity: 0.8; margin-left: 4px; }
-  .photo-card img { height: 180px; object-fit: cover; background: var(--bg); }
+  #boardPhotos { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+  /* 사진 전체를 보여 줘야 가구 위치(box)에 + 버튼이 맞는다 (cover 로 자르면 어긋남) */
+  .photo-wrap { position: relative; }
+  .photo-card .photo-wrap img { width: 100%; height: auto; display: block; object-fit: initial; background: var(--bg); }
+  .piece-btn { position: absolute; transform: translate(-50%, -50%); width: 30px; height: 30px; padding: 0; border-radius: 50%;
+    border: 2px solid #fff; background: rgba(34, 34, 34, 0.75); color: #fff; font-size: 18px; line-height: 24px; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
+  .piece-btn.active { background: var(--accent); }
   .photo-upload { margin-top: 14px; padding: 12px 14px; border: 1px dashed var(--line); border-radius: 10px; }
 </style>
 </head>
@@ -156,6 +162,7 @@
         <div class="muted" style="margin-top:6px">따라 하고 싶은 집 사진을 올려요. 촬영 위치·기기 정보는 저장하기 전에 모두 지워요.</div>
       </div>
       <div id="boardPhotos" class="grid"></div>
+      <div id="pieceResults"></div>
       <div id="boardItems" class="grid"></div>
     </section>
   </div>
@@ -635,12 +642,14 @@ function renderBoardPhotos(b) {
   $("photoUpload").hidden = !(inspiration && b.editable);
   $("uploadStatus").textContent = "";
   $("boardPhotos").innerHTML = "";
+  $("pieceResults").innerHTML = "";
   if (!inspiration) return;
 
   $("uploadPhotoBtn").onclick = () => uploadInspiration(b.boardId);
   b.photos.forEach(photo => {
     const el = document.createElement("div"); el.className = "card photo-card";
-    el.innerHTML = `<img src="${esc(photo.url)}" loading="lazy" alt="">
+    el.dataset.boardId = b.boardId; el.dataset.analysisId = photo.analysisId;
+    el.innerHTML = `<div class="photo-wrap"><img src="${esc(photo.url)}" loading="lazy" alt=""></div>
       <div class="meta" data-a="status">분석 확인 중...</div><div class="chips" data-a="chips"></div>
       ${b.editable ? `<div class="actions"><button data-a="remove">빼기</button></div>` : ""}`;
     if (b.editable) el.querySelector('[data-a="remove"]').onclick = async () => {
@@ -662,14 +671,51 @@ async function showPhotoAnalysis(el, analysisId) {
   if (!r.ok) { status.textContent = ""; return; }
   if (r.data.status === "DONE") {
     const p = r.data.profile;
-    status.textContent = `가구 ${(p.furniture || []).length}개 찾음`;
+    const pieces = p.furniture || [];
+    status.textContent = pieces.some(f => f.box) ? `가구 ${pieces.length}개 찾음 · + 를 눌러 비슷한 상품 보기` : `가구 ${pieces.length}개 찾음`;
     el.querySelector('[data-a="chips"]').innerHTML = [...p.styles, ...p.colors]
       .map(v => `<span class="chip room">${esc(v)}</span>`).join("");
+    addPieceButtons(el, pieces);
     return;
   }
   status.textContent = ANALYSIS_LABEL[r.data.status] || r.data.status;
   status.className = "meta" + (r.data.status === "FAILED" ? " status failed" : "");
   if (r.data.status !== "FAILED") setTimeout(() => showPhotoAnalysis(el, analysisId), 3000);
+}
+
+/** 사진 속 가구 위치(box 가운데)에 + 버튼. 누르면 그 가구와 비슷한 상품을 아래에 보여 준다 */
+function addPieceButtons(card, pieces) {
+  const wrap = card.querySelector(".photo-wrap");
+  pieces.forEach((piece, index) => {
+    if (!piece.box) return;
+    const [x0, y0, x1, y1] = piece.box;
+    const btn = document.createElement("button");
+    btn.className = "piece-btn"; btn.textContent = "+"; btn.title = piece.category;
+    btn.style.left = `${((x0 + x1) / 2) * 100}%`; btn.style.top = `${((y0 + y1) / 2) * 100}%`;
+    btn.onclick = () => {
+      document.querySelectorAll(".piece-btn.active").forEach(x => x.classList.remove("active"));
+      btn.classList.add("active");
+      showSimilar(card.dataset.boardId, card.dataset.analysisId, index, piece);
+    };
+    wrap.appendChild(btn);
+  });
+}
+
+async function showSimilar(boardId, analysisId, index, piece) {
+  const box = $("pieceResults");
+  box.innerHTML = `<h3 class="group-title">사진 속 ${esc(piece.category)}와 비슷한 상품</h3><div class="muted">찾는 중...</div>`;
+  box.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  const r = await api(`/api/v1/boards/${boardId}/photos/${encodeURIComponent(analysisId)}/furniture/${index}/similar?limit=8`);
+  if (!r.ok) { box.querySelector(".muted").textContent = r.data?.detail || "찾지 못했어요."; return; }
+  const s = r.data;
+  const ctx = { recommendationId: s.recommendationId, modelVersion: s.modelVersion, roomApplied: false };
+  const grid = document.createElement("div"); grid.className = "grid";
+  s.items.forEach((item, i) => grid.appendChild(productCard(item, { ctx, position: i + 1, surface: "piece:" + s.category })));
+  const note = s.imageCompared ? "사진 속 가구 모양과 색·마감·소재로 찾았어요."
+    : "이 사진은 예전에 분석해서 가구 모양 비교 없이 색·마감·소재로만 찾았어요.";
+  box.querySelector(".muted").textContent = s.items.length ? note : "이 품목의 상품이 아직 카탈로그에 없어요.";
+  box.appendChild(grid);
+  flush();
 }
 
 async function uploadInspiration(boardId) {

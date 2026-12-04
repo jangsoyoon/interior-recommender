@@ -37,7 +37,15 @@ fun interface DiscardRoomAnalysisUseCase {
 interface RecordRoomAnalysisResultUseCase {
     fun markProcessing(analysisId: String)
 
-    /** @param embedding 공간 사진의 CLIP 벡터 (상품 이미지 임베딩과 같은 모델). 없으면 속성만 저장 */
-    fun complete(analysisId: String, profile: RoomProfile, embedding: FloatArray? = null)
+    /**
+     * @param embedding 공간 사진의 CLIP 벡터 (상품 이미지 임베딩과 같은 모델). 없으면 속성만 저장
+     * @param furnitureEmbeddings 가구(profile.furniture)마다 그 위치를 잘라 만든 벡터. 비우거나 같은 개수
+     */
+    fun complete(
+        analysisId: String,
+        profile: RoomProfile,
+        embedding: FloatArray? = null,
+        furnitureEmbeddings: List<FloatArray?> = emptyList(),
+    )
     fun fail(analysisId: String, reason: String)
 }

@@ -3,6 +3,7 @@ package com.swacademy.interior.board.application.port.`in`
 import com.swacademy.interior.analysis.application.port.`in`.PhotoUpload
 import com.swacademy.interior.analysis.application.port.out.StoredPhoto
 import com.swacademy.interior.analysis.domain.RoomAnalysis
+import com.swacademy.interior.analysis.domain.RoomFurniture
 import com.swacademy.interior.board.domain.Board
 import com.swacademy.interior.board.domain.BoardPhoto
 import com.swacademy.interior.board.domain.BoardKind
@@ -59,7 +60,19 @@ interface InspirationPhotoUseCase {
 
     /** 보드를 볼 수 있는 사람에게만, 그 보드에 붙은 사진만 내준다 */
     fun photo(boardId: String, analysisId: String, viewerId: String?): StoredPhoto
+
+    /**
+     * 사진 속 index 번째 가구 (분석 결과의 furniture 순서). "+ 비슷한 상품"의 기준이 된다.
+     * 사진과 같은 규칙: 보드를 볼 수 있는 사람에게만, 그 보드에 붙은 사진만
+     */
+    fun piece(boardId: String, analysisId: String, index: Int, viewerId: String?): PhotoPiece
 }
+
+/** 사진 속 가구와, 그 위치를 잘라 만든 이미지 벡터 (없으면 null: 이 기능 전에 분석한 사진 등) */
+class PhotoPiece(
+    val furniture: RoomFurniture,
+    val image: FloatArray?,
+)
 
 class AddInspirationPhotoCommand(
     val memberId: String,

@@ -16,6 +16,12 @@ import com.swacademy.interior.board.domain.BoardKind
 import com.swacademy.interior.board.domain.Visibility
 import com.swacademy.interior.member.adapter.`in`.web.MemberPrincipal
 import com.swacademy.interior.recommendation.adapter.`in`.web.ProductSummaryResponse
+import com.swacademy.interior.recommendation.adapter.`in`.web.RecommendationResponse
+import com.swacademy.interior.recommendation.adapter.`in`.web.toResponse as toItemResponse
+import com.swacademy.interior.recommendation.application.port.`in`.FindSimilarCommand
+import com.swacademy.interior.recommendation.application.port.`in`.FindSimilarProductsUseCase
+import com.swacademy.interior.recommendation.domain.Category
+import com.swacademy.interior.recommendation.domain.RoomPiece
 import com.swacademy.interior.recommendation.adapter.`in`.web.toSummary
 import jakarta.validation.Valid
 import jakarta.validation.constraints.NotBlank
@@ -32,6 +38,7 @@ import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RequestPart
 import org.springframework.web.bind.annotation.RestController
 import org.springframework.web.multipart.MultipartFile
@@ -125,7 +132,39 @@ class MyBoardController(
 class BoardController(
     private val view: ViewBoardUseCase,
     private val photos: InspirationPhotoUseCase,
+    private val findSimilar: FindSimilarProductsUseCase,
 ) {
+    /**
+     * 추구미 사진 속 가구 하나와 비슷한 상품 (+ 버튼). index 는 분석 결과 furniture 의 순서.
+     * 보드 규칙(볼 수 있는 사람, 그 보드의 사진)은 보드 쪽이, 순위는 추천 쪽이 맡는다
+     */
+    @GetMapping("/{boardId}/photos/{analysisId}/furniture/{index}/similar")
+    fun similarToPiece(
+        @AuthenticationPrincipal viewer: MemberPrincipal?,
+        @PathVariable boardId: String,
+        @PathVariable analysisId: String,
+        @PathVariable index: Int,
+        @RequestParam(defaultValue = "8") limit: Int,
+    ): SimilarProductsResponse {
+        val piece = photos.piece(boardId, analysisId, index, viewer?.memberId)
+        val f = piece.furniture
+        val result = findSimilar.findSimilar(
+            FindSimilarCommand(
+                piece = RoomPiece(Category(f.category), f.colors, f.finishes, f.materials),
+                pieceImage = piece.image,
+                limit = limit,
+                memberId = viewer?.memberId,
+            )
+        )
+        return SimilarProductsResponse(
+            recommendationId = result.recommendationId,
+            modelVersion = result.modelVersion,
+            category = result.category.name,
+            imageCompared = piece.image != null,
+            items = result.items.map { it.toItemResponse() },
+        )
+    }
+
     @GetMapping("/{boardId}")
     fun board(@AuthenticationPrincipal viewer: MemberPrincipal?, @PathVariable boardId: String): BoardResponse =
         view.board(boardId, viewer?.memberId).toResponse()
@@ -181,6 +220,15 @@ data class BoardResponse(
     val items: List<ProductSummaryResponse>,
     /** 추구미 사진 (올린 순서대로). 우리 집 보드는 빈 목록 */
     val photos: List<BoardPhotoResponse>,
+)
+
+data class SimilarProductsResponse(
+    val recommendationId: String,
+    val modelVersion: String,
+    val category: String,
+    /** 잘라낸 사진으로 비교했는지 (false면 색·마감·소재만으로 찾은 것: 이 기능 전에 분석한 사진) */
+    val imageCompared: Boolean,
+    val items: List<RecommendationResponse.ItemResponse>,
 )
 
 data class BoardPhotoResponse(
