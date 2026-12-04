@@ -1,5 +1,6 @@
 package com.swacademy.interior.board
 
+import com.swacademy.interior.analysis.application.port.`in`.DiscardRoomAnalysisUseCase
 import com.swacademy.interior.board.application.port.`in`.CreateBoardCommand
 import com.swacademy.interior.board.application.port.`in`.ManageBoardUseCase
 import com.swacademy.interior.board.application.port.`in`.PinCommand
@@ -25,7 +26,7 @@ class BoardUseCaseTest {
     private val products = FakeProductRepository().apply {
         save(product("C1", CHAIRS), product("C2", CHAIRS), product("C3", CHAIRS))
     }
-    private val service = BoardService(boards, products)
+    private val service = BoardService(boards, products, DiscardRoomAnalysisUseCase { })  // 우리 집 보드는 사진이 없다
     private val manage: ManageBoardUseCase = service
     private val pins: PinProductUseCase = service
     private val view: ViewBoardUseCase = service

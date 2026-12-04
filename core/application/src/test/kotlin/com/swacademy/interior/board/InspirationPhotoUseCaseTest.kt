@@ -1,5 +1,6 @@
 package com.swacademy.interior.board
 
+import com.swacademy.interior.analysis.application.port.`in`.GetRoomAnalysisUseCase
 import com.swacademy.interior.analysis.application.port.`in`.PhotoUpload
 import com.swacademy.interior.analysis.application.port.out.AnalysisJobQueuePort
 import com.swacademy.interior.analysis.application.port.out.PhotoKind
@@ -33,8 +34,9 @@ class InspirationPhotoUseCaseTest {
     private val queue = RecordingJobQueue()
     private val analyses = RoomAnalysisService(InMemoryRoomAnalysisRepository(), storage, queue)
 
-    private val manage: ManageBoardUseCase = BoardService(boards, FakeProductRepository())
-    private val photos: InspirationPhotoUseCase = InspirationPhotoService(boards, analyses, analyses, storage)
+    private val analysisView: GetRoomAnalysisUseCase = analyses
+    private val manage: ManageBoardUseCase = BoardService(boards, FakeProductRepository(), analyses)
+    private val photos: InspirationPhotoUseCase = InspirationPhotoService(boards, analyses, analyses, analyses, storage)
 
     private val me = "member-me"
     private val other = "member-other"
@@ -115,13 +117,42 @@ class InspirationPhotoUseCaseTest {
     }
 
     @Test
-    fun `빼면 보드에서 사라지고 더 이상 보이지 않는다`() {
+    fun `빼면 보드에서 사라지고, 사진 파일과 분석 기록까지 지워진다`() {
         val board = inspirationBoard()
         val analysis = upload(board.id)
+        val kept = upload(board.id)
 
         assertThat(photos.remove(me, board.id, analysis.id)).isTrue()
         assertThat(photos.remove(me, board.id, analysis.id)).isFalse()
+
         assertThatThrownBy { photos.photo(board.id, analysis.id, me) }.isInstanceOf(BoardException.PhotoNotFound::class.java)
+        assertThatThrownBy { analysisView.get(analysis.id) }.isInstanceOf(RoomAnalysisException.NotFound::class.java)
+        assertThat(storage.storedCount()).isEqualTo(1)
+        assertThat(photos.photo(board.id, kept.id, me)).isNotNull()
+    }
+
+    @Test
+    fun `남은 내 사진을 뺄 수 없고 파일도 그대로다`() {
+        val board = inspirationBoard().also { manage.publish(me, it.id) }
+        val analysis = upload(board.id)
+
+        assertThatThrownBy { photos.remove(other, board.id, analysis.id) }.isInstanceOf(BoardException.NotOwner::class.java)
+        assertThat(storage.storedCount()).isEqualTo(1)
+    }
+
+    @Test
+    fun `보드를 지우면 올린 사진 파일과 분석이 모두 지워진다`() {
+        val board = inspirationBoard()
+        val first = upload(board.id)
+        val second = upload(board.id)
+        val elsewhere = upload(inspirationBoard().id)
+
+        manage.delete(me, board.id)
+
+        assertThatThrownBy { analysisView.get(first.id) }.isInstanceOf(RoomAnalysisException.NotFound::class.java)
+        assertThatThrownBy { analysisView.get(second.id) }.isInstanceOf(RoomAnalysisException.NotFound::class.java)
+        assertThat(analysisView.get(elsewhere.id)).isNotNull()
+        assertThat(storage.storedCount()).isEqualTo(1)
     }
 }
 
@@ -140,6 +171,9 @@ private class InMemoryRoomAnalysisRepository : RoomAnalysisRepository {
     private val store = mutableMapOf<String, RoomAnalysis>()
     override fun save(analysis: RoomAnalysis): RoomAnalysis = analysis.also { store[it.id] = it }
     override fun findById(id: String): RoomAnalysis? = store[id]
+    override fun delete(analysis: RoomAnalysis) {
+        store.remove(analysis.id)
+    }
 }
 
 /** 올린 바이트를 그대로 들고 있는 저장소 (실제 저장소는 메타데이터를 지운 JPEG로 바꾼다) */
@@ -157,6 +191,10 @@ private class InMemoryPhotoStorage : PhotoStoragePort {
     }
 
     override fun read(path: String): StoredPhoto? = files[path]?.let { StoredPhoto(it, "image/jpeg") }
+
+    override fun deleteAll(analysisId: String) {
+        files.keys.removeIf { it.startsWith("/mem/$analysisId/") }
+    }
 }
 
 private class RecordingJobQueue : AnalysisJobQueuePort {

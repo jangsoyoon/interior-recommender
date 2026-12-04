@@ -1,5 +1,6 @@
 package com.swacademy.interior.analysis.application
 
+import com.swacademy.interior.analysis.application.port.`in`.DiscardRoomAnalysisUseCase
 import com.swacademy.interior.analysis.application.port.`in`.GetRoomAnalysisUseCase
 import com.swacademy.interior.analysis.application.port.`in`.PhotoUpload
 import com.swacademy.interior.analysis.application.port.`in`.RecordRoomAnalysisResultUseCase
@@ -30,6 +31,7 @@ class RoomAnalysisUseCaseTest {
     private val request: RequestRoomAnalysisUseCase = service
     private val get: GetRoomAnalysisUseCase = service
     private val record: RecordRoomAnalysisResultUseCase = service
+    private val discard: DiscardRoomAnalysisUseCase = service
 
     private fun jpeg() = PhotoUpload("room.jpg", "image/jpeg", ByteArray(100) { 1 })
 
@@ -91,6 +93,17 @@ class RoomAnalysisUseCaseTest {
     }
 
     @Test
+    fun `분석을 버리면 기록과 사진 파일이 모두 지워지고, 다시 불러도 괜찮다`() {
+        val id = request.request(RequestRoomAnalysisCommand(roomPhoto = jpeg(), moodPhoto = jpeg())).id
+
+        discard.discard(id)
+        discard.discard(id)
+
+        assertThatThrownBy { get.get(id) }.isInstanceOf(RoomAnalysisException.NotFound::class.java)
+        assertThat(storage.deleted).containsExactly(id)
+    }
+
+    @Test
     fun `없는 분석을 조회하면 NotFound 예외가 난다`() {
         assertThatThrownBy { get.get("nope") }.isInstanceOf(RoomAnalysisException.NotFound::class.java)
     }
@@ -100,6 +113,9 @@ private class FakeRoomAnalysisRepository : RoomAnalysisRepository {
     private val store = mutableMapOf<String, RoomAnalysis>()
     override fun save(analysis: RoomAnalysis): RoomAnalysis = analysis.also { store[it.id] = it }
     override fun findById(id: String): RoomAnalysis? = store[id]
+    override fun delete(analysis: RoomAnalysis) {
+        store.remove(analysis.id)
+    }
 }
 
 private class FakePhotoStorage : PhotoStoragePort {
@@ -111,6 +127,11 @@ private class FakePhotoStorage : PhotoStoragePort {
     }
 
     override fun read(path: String): StoredPhoto? = null
+
+    val deleted = mutableListOf<String>()
+    override fun deleteAll(analysisId: String) {
+        deleted += analysisId
+    }
 }
 
 private class FakeJobQueue : AnalysisJobQueuePort {

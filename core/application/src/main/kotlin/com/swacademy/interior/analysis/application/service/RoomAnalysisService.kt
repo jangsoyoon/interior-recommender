@@ -1,5 +1,6 @@
 package com.swacademy.interior.analysis.application.service
 
+import com.swacademy.interior.analysis.application.port.`in`.DiscardRoomAnalysisUseCase
 import com.swacademy.interior.analysis.application.port.`in`.GetRoomAnalysisUseCase
 import com.swacademy.interior.analysis.application.port.`in`.PhotoUpload
 import com.swacademy.interior.analysis.application.port.`in`.RecordRoomAnalysisResultUseCase
@@ -23,7 +24,7 @@ class RoomAnalysisService(
     private val repository: RoomAnalysisRepository,
     private val photoStorage: PhotoStoragePort,
     private val jobQueue: AnalysisJobQueuePort,
-) : RequestRoomAnalysisUseCase, GetRoomAnalysisUseCase, RecordRoomAnalysisResultUseCase {
+) : RequestRoomAnalysisUseCase, GetRoomAnalysisUseCase, RecordRoomAnalysisResultUseCase, DiscardRoomAnalysisUseCase {
 
     override fun request(command: RequestRoomAnalysisCommand): RoomAnalysis {
         validate(command.roomPhoto, "공간 사진")
@@ -48,6 +49,13 @@ class RoomAnalysisService(
         load(analysisId).complete(profile, embedding)
 
     override fun fail(analysisId: String, reason: String) = load(analysisId).fail(reason)
+
+    override fun discard(analysisId: String) {
+        val analysis = repository.findById(analysisId) ?: return
+        repository.delete(analysis)
+        // 커밋 전에 파일을 지우면, 롤백됐을 때 기록만 남고 사진이 없는 상태가 된다
+        afterCommit { photoStorage.deleteAll(analysisId) }
+    }
 
     private fun load(analysisId: String): RoomAnalysis =
         repository.findById(analysisId) ?: throw RoomAnalysisException.NotFound(analysisId)

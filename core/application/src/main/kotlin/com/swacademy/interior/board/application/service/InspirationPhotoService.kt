@@ -1,5 +1,6 @@
 package com.swacademy.interior.board.application.service
 
+import com.swacademy.interior.analysis.application.port.`in`.DiscardRoomAnalysisUseCase
 import com.swacademy.interior.analysis.application.port.`in`.GetRoomAnalysisUseCase
 import com.swacademy.interior.analysis.application.port.`in`.RequestRoomAnalysisCommand
 import com.swacademy.interior.analysis.application.port.`in`.RequestRoomAnalysisUseCase
@@ -23,6 +24,7 @@ class InspirationPhotoService(
     private val boards: BoardRepository,
     private val requestAnalysis: RequestRoomAnalysisUseCase,
     private val getAnalysis: GetRoomAnalysisUseCase,
+    private val discardAnalysis: DiscardRoomAnalysisUseCase,
     private val photoStorage: PhotoStoragePort,
 ) : InspirationPhotoUseCase {
 
@@ -36,8 +38,12 @@ class InspirationPhotoService(
         return analysis
     }
 
-    override fun remove(memberId: String, boardId: String, analysisId: String): Boolean =
-        boards.ownBoard(memberId, boardId).removePhoto(analysisId)
+    /** 보드에서 빼면 사진 파일과 분석 기록까지 지운다 (내 방·취향 사진이 서버에 남지 않게) */
+    override fun remove(memberId: String, boardId: String, analysisId: String): Boolean {
+        val removed = boards.ownBoard(memberId, boardId).removePhoto(analysisId)
+        if (removed) discardAnalysis.discard(analysisId)
+        return removed
+    }
 
     @Transactional(readOnly = true)
     override fun photo(boardId: String, analysisId: String, viewerId: String?): StoredPhoto {

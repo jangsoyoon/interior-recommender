@@ -24,6 +24,15 @@ interface GetRoomAnalysisUseCase {
     fun get(analysisId: String): RoomAnalysis
 }
 
+/**
+ * 분석과 그 사진 파일을 완전히 지운다 (사용자가 사진을 빼거나 보드를 지웠을 때).
+ * 기록은 트랜잭션 안에서, 파일은 커밋이 끝난 뒤에 지운다 (롤백되면 파일도 남아 있게).
+ */
+fun interface DiscardRoomAnalysisUseCase {
+    /** 없는 분석이면 아무것도 하지 않는다 (여러 번 불러도 같은 결과) */
+    fun discard(analysisId: String)
+}
+
 /** 워커가 분석 시작·완료·실패를 알린다 (내부 API로 호출). 상태 변경은 도메인 메서드로만 한다. */
 interface RecordRoomAnalysisResultUseCase {
     fun markProcessing(analysisId: String)

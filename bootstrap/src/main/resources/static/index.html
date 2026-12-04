@@ -601,7 +601,8 @@ async function openBoard(boardId) {
     setTimeout(() => $("copyLinkBtn").textContent = "링크 복사", 1500);
   };
   $("deleteBoardBtn").onclick = async () => {
-    if (!confirm(`"${b.title}" 보드를 삭제할까요? 담은 상품 목록도 함께 지워져요.`)) return;
+    const what = b.kind === "INSPIRATION" ? "올린 사진도 서버에서 완전히" : "담은 상품 목록도";
+    if (!confirm(`"${b.title}" 보드를 삭제할까요? ${what} 함께 지워져요.`)) return;
     await api("/api/v1/me/boards/" + boardId, "DELETE");
     state.openBoardId = null;
     renderBoardsTab();
@@ -643,7 +644,7 @@ function renderBoardPhotos(b) {
       <div class="meta" data-a="status">분석 확인 중...</div><div class="chips" data-a="chips"></div>
       ${b.editable ? `<div class="actions"><button data-a="remove">빼기</button></div>` : ""}`;
     if (b.editable) el.querySelector('[data-a="remove"]').onclick = async () => {
-      if (!confirm("이 사진을 보드에서 뺄까요?")) return;
+      if (!confirm("이 사진을 뺄까요? 서버에서도 완전히 지워져요.")) return;
       await api(`/api/v1/me/boards/${b.boardId}/photos/${encodeURIComponent(photo.analysisId)}`, "DELETE");
       renderBoardsTab();
     };

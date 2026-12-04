@@ -1,5 +1,6 @@
 package com.swacademy.interior.board.application.service
 
+import com.swacademy.interior.analysis.application.port.`in`.DiscardRoomAnalysisUseCase
 import com.swacademy.interior.board.application.port.`in`.BoardSummary
 import com.swacademy.interior.board.application.port.`in`.BoardView
 import com.swacademy.interior.board.application.port.`in`.CreateBoardCommand
@@ -20,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional
 class BoardService(
     private val boards: BoardRepository,
     private val products: ProductRepository,
+    private val discardAnalysis: DiscardRoomAnalysisUseCase,
 ) : ManageBoardUseCase, PinProductUseCase, ViewBoardUseCase {
 
     override fun create(command: CreateBoardCommand): Board =
@@ -34,8 +36,12 @@ class BoardService(
     override fun hide(memberId: String, boardId: String): Board =
         ownBoard(memberId, boardId).apply { hide() }
 
+    /** 추구미 보드를 지우면 올린 사진 파일·분석도 함께 지운다 */
     override fun delete(memberId: String, boardId: String) {
-        boards.delete(ownBoard(memberId, boardId))
+        val board = ownBoard(memberId, boardId)
+        val photoIds = board.photos().map { it.analysisId }
+        boards.delete(board)
+        photoIds.forEach(discardAnalysis::discard)
     }
 
     override fun pin(command: PinCommand): Boolean {
