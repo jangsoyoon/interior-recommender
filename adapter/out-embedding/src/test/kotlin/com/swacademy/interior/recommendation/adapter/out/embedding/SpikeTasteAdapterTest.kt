@@ -44,6 +44,21 @@ class SpikeTasteAdapterTest {
     }
 
     @Test
+    fun `기준 상품과 후보의 코사인을 기준 상품이 있는 모델 안에서만 매긴다`() {
+        val adapter = adapter(dining(), room())
+
+        // A=(2,0): B=(0,4)와 직각 0, C=(1,1)과 45도 0.707 (길이는 보지 않는다). 다른 모델의 침대는 빠진다
+        val result = adapter.pairScores(ProductId("A"), ids("B", "C", "BED1"))
+        assertThat(result.scores[ProductId("B")]).isCloseTo(0.0, within(1e-9))
+        assertThat(result.scores[ProductId("C")]).isCloseTo(Math.sqrt(0.5), within(1e-6))
+        assertThat(result.scores).doesNotContainKey(ProductId("BED1"))
+        assertThat(result.modelVersions).containsExactly("d1")
+
+        // 기준 상품이 어느 모델에도 없으면 빈 결과
+        assertThat(adapter.pairScores(ProductId("NONE"), ids("A")).isEmpty()).isTrue()
+    }
+
+    @Test
     fun `모델이 둘이면 각 모델 안에서만 저장한 상품과 후보를 비교한다`() {
         val adapter = adapter(dining(), room())
 

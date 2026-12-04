@@ -2,8 +2,6 @@ package com.swacademy.interior.recommendation.application
 
 import com.swacademy.interior.recommendation.application.fake.CHAIRS
 import com.swacademy.interior.recommendation.application.fake.FakeImageSimilarityPort
-import com.swacademy.interior.recommendation.application.fake.FakeMemberLikesPort
-import com.swacademy.interior.recommendation.application.fake.FakePersonalTastePort
 import com.swacademy.interior.recommendation.application.fake.FakeProductRepository
 import com.swacademy.interior.recommendation.application.fake.TABLES
 import com.swacademy.interior.recommendation.application.fake.brown
@@ -12,7 +10,6 @@ import com.swacademy.interior.recommendation.application.fake.white
 import com.swacademy.interior.recommendation.application.port.`in`.FindSimilarCommand
 import com.swacademy.interior.recommendation.application.port.`in`.FindSimilarProductsUseCase
 import com.swacademy.interior.recommendation.application.service.FindSimilarProductsService
-import com.swacademy.interior.recommendation.domain.Category
 import com.swacademy.interior.recommendation.domain.RoomPiece
 import com.swacademy.interior.recommendation.domain.WeightedCompatibilityScoring
 import org.assertj.core.api.Assertions.assertThat
@@ -23,10 +20,8 @@ class FindSimilarProductsUseCaseTest {
 
     private val products = FakeProductRepository()
     private val images = FakeImageSimilarityPort()
-    private val likes = FakeMemberLikesPort()
-    private val taste = FakePersonalTastePort()
     private val useCase: FindSimilarProductsUseCase =
-        FindSimilarProductsService(products, images, WeightedCompatibilityScoring.default(), likes, taste)
+        FindSimilarProductsService(products, images, WeightedCompatibilityScoring.default())
 
     private val chairPiece = RoomPiece(CHAIRS, colors = setOf("Brown"))
     private val cropVector = FloatArray(4) { 0.5f }
@@ -69,20 +64,20 @@ class FindSimilarProductsUseCaseTest {
     }
 
     @Test
-    fun `로그인한 회원은 비슷한 정도가 같으면 취향에 맞는 의자가 앞선다`() {
-        val popular = product("C1", CHAIRS, reviewCount = 100)
-        val liked = product("C2", CHAIRS, reviewCount = 90)
-        products.save(popular, liked)
-        val saved = product("P1", Category("Dinnerware"))
-        taste.load("spike-r1", mapOf(saved to 1.0, popular to 0.0, liked to 1.0))
-        likes.liked("member-1", saved)
+    fun `사진이 주인공이라 색이 같아도 사진이 덜 비슷한 의자를 앞세우지 않는다`() {
+        val lookAlike = product("C1", CHAIRS, colors = setOf(white))
+        val sameColor = product("C2", CHAIRS, colors = setOf(brown), reviewCount = 100)
+        val other = product("C3", CHAIRS)
+        products.save(lookAlike, sameColor, other)
+        // 정규화하면 1.00 / 0.93 / 0. 사진 차이 0.67점 > 같은 색 0.3점 (태그는 0.1배)
+        images.registerRoomSimilarity(lookAlike, 0.40)
+        images.registerRoomSimilarity(sameColor, 0.38)
+        images.registerRoomSimilarity(other, 0.10)
 
-        val anonymous = useCase.findSimilar(FindSimilarCommand(RoomPiece(CHAIRS)))
-        val member = useCase.findSimilar(FindSimilarCommand(RoomPiece(CHAIRS), memberId = "member-1"))
+        val result = useCase.findSimilar(FindSimilarCommand(chairPiece, cropVector))
 
-        assertThat(anonymous.items.map { it.product.id }).containsExactly(popular.id, liked.id)
-        assertThat(member.items.map { it.product.id }).containsExactly(liked.id, popular.id)
-        assertThat(member.modelVersion).endsWith("+piece+taste-spike-r1")
+        assertThat(result.items.map { it.product.id }).startsWith(lookAlike.id, sameColor.id)
+        assertThat(result.items[1].breakdown.reasons()).contains("같은 색 Brown")
     }
 
     @Test

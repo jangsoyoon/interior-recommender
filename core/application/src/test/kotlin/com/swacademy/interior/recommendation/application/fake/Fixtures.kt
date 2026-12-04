@@ -20,10 +20,12 @@ fun product(
     colors: Set<Color> = emptySet(),
     reviewCount: Int = 1,
     brand: String? = null,
+    scope: String? = null,
 ) = Product(
     id = ProductId(id),
     name = "product-$id",
     category = category,
     attributes = ProductAttributes(styles = styles, colors = colors, materials = setOf("Wood"), brand = brand),
     reviewCount = reviewCount,
+    scope = scope,
 )

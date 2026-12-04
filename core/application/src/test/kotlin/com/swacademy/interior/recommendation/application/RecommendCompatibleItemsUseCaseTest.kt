@@ -210,6 +210,40 @@ class RecommendCompatibleItemsUseCaseTest {
         assertThat(result.modelVersion).isEqualTo(WeightedCompatibilityScoring.default().version)
     }
 
+    /** 규칙 점수가 같은 의자 셋. 학습 모델은 두 번째 의자가 식탁과 더 어울린다고 본다. 세 번째는 모델에 없다 */
+    private fun pairedChairs(scope: String): List<Product> {
+        val table = product("T1", TABLES, colors = setOf(brown), scope = scope)
+        val popular = product("C1", CHAIRS, colors = setOf(brown), reviewCount = 100, scope = scope)
+        val paired = product("C2", CHAIRS, colors = setOf(brown), reviewCount = 90, scope = scope)
+        val unknown = product("C3", CHAIRS, colors = setOf(brown), reviewCount = 80, scope = scope)
+        products.save(table, popular, paired, unknown)
+        images.sameSimilarityFor(table, popular, paired, unknown)
+        taste.pairs("spike-v3", table, mapOf(popular to 0.1, paired to 0.9))
+        return listOf(table, popular, paired, unknown)
+    }
+
+    @Test
+    fun `다이닝이면 학습 모델이 식탁과 어울린다고 본 의자가 앞선다`() {
+        val (table, popular, paired, unknown) = pairedChairs("dining_furniture")
+
+        val result = useCase.recommend(RecommendCommand(table.id))
+
+        // 모델에 없는 의자는 중립(0.5)이라 어울림 낮은 의자(0)보다는 앞선다
+        assertThat(result.itemsOf(CHAIRS).map { it.product.id }).containsExactly(paired.id, unknown.id, popular.id)
+        assertThat(result.itemsOf(CHAIRS).first().breakdown.reasons()).contains("함께 고르는 조합 1.00")
+        assertThat(result.modelVersion).isEqualTo("${WeightedCompatibilityScoring.default().version}+pair-spike-v3")
+    }
+
+    @Test
+    fun `다이닝이 아닌 품목에는 학습 모델 어울림을 쓰지 않는다`() {
+        val (table, popular, paired, unknown) = pairedChairs("room_furniture")
+
+        val result = useCase.recommend(RecommendCommand(table.id))
+
+        assertThat(result.itemsOf(CHAIRS).map { it.product.id }).containsExactly(popular.id, paired.id, unknown.id)
+        assertThat(result.modelVersion).isEqualTo(WeightedCompatibilityScoring.default().version)
+    }
+
     @Test
     fun `기준 상품이 없으면 ProductNotFound 예외가 난다`() {
         assertThatThrownBy { useCase.recommend(RecommendCommand(ProductId("NOPE"))) }

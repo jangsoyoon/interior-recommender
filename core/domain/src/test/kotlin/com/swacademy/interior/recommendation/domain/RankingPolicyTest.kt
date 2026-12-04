@@ -11,6 +11,26 @@ class RankingPolicyTest {
     private fun ids(products: List<Product>) = products.map { it.id.value }
 
     @Test
+    fun `학습 모델 어울림은 후보 안에서 0~1로 펴고 벡터 없는 후보는 평균으로 채운다`() {
+        val a = ProductId("A"); val b = ProductId("B"); val c = ProductId("C"); val missing = ProductId("M")
+
+        val result = RankingPolicy.normalizePairSimilarity(mapOf(a to 0.2, b to 0.6, c to 0.4), listOf(a, b, c, missing))
+
+        assertThat(result[a]).isEqualTo(0.0)
+        assertThat(result[b]).isEqualTo(1.0)
+        assertThat(result[c]).isCloseTo(0.5, org.assertj.core.api.Assertions.within(1e-9))
+        assertThat(result[missing]).isCloseTo(0.5, org.assertj.core.api.Assertions.within(1e-9))
+    }
+
+    @Test
+    fun `어울림 점수가 모두 같거나 없으면 아예 더하지 않는다`() {
+        val a = ProductId("A"); val b = ProductId("B")
+
+        assertThat(RankingPolicy.normalizePairSimilarity(mapOf(a to 0.3, b to 0.3), listOf(a, b))).isEmpty()
+        assertThat(RankingPolicy.normalizePairSimilarity(emptyMap(), listOf(a, b))).isEmpty()
+    }
+
+    @Test
     fun `같은 브랜드의 같은 이름은 변형으로 보고 하나만 남긴다`() {
         val ranked = listOf(
             product("Z1", 30, "Zinus", "Zinus Becky Wood Platform Bed Frame"),

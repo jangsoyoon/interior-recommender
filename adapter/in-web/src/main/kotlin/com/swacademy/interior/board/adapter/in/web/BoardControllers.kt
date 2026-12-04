@@ -153,7 +153,6 @@ class BoardController(
                 piece = RoomPiece(Category(f.category), f.colors, f.finishes, f.materials),
                 pieceImage = piece.image,
                 limit = limit,
-                memberId = viewer?.memberId,
             )
         )
         return SimilarProductsResponse(

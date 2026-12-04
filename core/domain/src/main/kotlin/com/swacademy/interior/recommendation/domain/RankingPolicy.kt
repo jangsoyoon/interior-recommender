@@ -22,6 +22,22 @@ object RankingPolicy {
     }
 
     /**
+     * 학습 모델 어울림을 후보 카테고리 안에서 0~1로 편다. 벡터가 없는 후보는 중립값(점수 있는 후보들의 평균).
+     *  - 없다고 0을 주면 "모델에 없는 상품"이 벌을 받는다. 평가에서도 중립 처리로 쟀다
+     *  - 점수 있는 후보가 없거나 모두 같으면 빈 맵 (어울림 항목을 아예 더하지 않는다)
+     */
+    fun normalizePairSimilarity(raw: Map<ProductId, Double>, candidateIds: Collection<ProductId>): Map<ProductId, Double> {
+        val present = raw.filterKeys { it in candidateIds }
+        if (present.isEmpty()) return emptyMap()
+        val lo = present.values.min()
+        val hi = present.values.max()
+        if (hi <= lo) return emptyMap()
+        val scaled = present.mapValues { (_, v) -> (v - lo) / (hi - lo) }
+        val neutral = scaled.values.average()
+        return candidateIds.associateWith { scaled[it] ?: neutral }
+    }
+
+    /**
      * 카테고리 후보 중 숨은 상품(인기도가 상위 20%에 들지 않는 상품)의 ID.
      * 기준값은 인기도의 80% 분위수 (파이썬 numpy.quantile 기본값과 같은 선형 보간).
      */

@@ -76,6 +76,17 @@ class SpikeTasteAdapter(
         return if (scores.isEmpty()) TasteScores.NONE else TasteScores(scores, used)
     }
 
+    /** 기준 상품이 있는 첫 모델 안에서만 코사인을 매긴다 (모델끼리 벡터는 비교할 수 없다) */
+    override fun pairScores(anchorId: ProductId, candidateIds: List<ProductId>): TasteScores {
+        for (model in models) {
+            val store = model.store
+            val anchorRow = store.rowOf(anchorId) ?: continue
+            val scores = candidateIds.mapNotNull { id -> store.rowOf(id)?.let { id to store.cosine(anchorRow, it) } }.toMap()
+            return if (scores.isEmpty()) TasteScores.NONE else TasteScores(scores, setOf(model.version))
+        }
+        return TasteScores.NONE
+    }
+
     // manifest 는 몇 개 값만 읽으면 돼서 JSON 라이브러리 없이 꺼낸다
     private fun stringField(json: String, key: String): String? =
         Regex("\"$key\"\\s*:\\s*\"([^\"]*)\"").find(json)?.groupValues?.get(1)

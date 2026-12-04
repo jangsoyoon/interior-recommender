@@ -13,6 +13,9 @@ enum class ScoreKind {
     // 사진 속 같은 품목 가구와 소재·마감이 같은지 (원목 침대 방 → 원목 침대)
     ROOM_PIECE,
 
+    // 학습 모델(SPiKE)이 본 기준 상품 ↔ 후보의 어울림 (다이닝 상품 → 상품에서만, 평가로 확인한 곳)
+    PAIR_MODEL,
+
     // 회원 취향(SPiKE) 때문에 앞으로 온 상품의 이유 표시. 점수는 0 (순서는 PersonalRanking 이 바꾼다)
     TASTE,
 }
@@ -34,15 +37,20 @@ interface ScoringStrategy {
     /** 이 규칙의 버전. 추천 응답과 행동 기록에 남겨서 버전별 성과를 비교한다 */
     val version: String
 
+    /** 이 기준 상품에 학습 모델 어울림(PAIR_MODEL)을 쓰는지. 안 쓰면 굳이 계산하지 않는다 */
+    fun usesPairModel(anchor: Product): Boolean = false
+
     /**
      * @param imageSimilarity 후보 카테고리 안에서 0~1로 정규화된 기준 상품과의 이미지 유사도
      * @param room 사용자 공간 속성. 없으면 기준 상품과의 어울림만 본다
+     * @param pairSimilarity 후보 카테고리 안에서 0~1로 정규화된 학습 모델 어울림 (안 쓰면 null)
      */
     fun score(
         anchor: Product,
         candidate: Product,
         imageSimilarity: Double,
         room: RoomContext? = null,
+        pairSimilarity: Double? = null,
     ): ScoreBreakdown
 
     /**
@@ -109,20 +117,42 @@ data class CompatibilityWeights(
      *  - 0에서 2로 올리면 좋아지고, 2와 4는 거의 같아 더 올릴 근거가 없다 → 2
      */
     val roomPiece: Double = 2.0,
+    /**
+     * 학습 모델(SPiKE) 상품 벡터의 어울림 (기준 상품 ↔ 후보 코사인, 후보 품목 안 0~1). 기준 상품이 있는 추천에서만.
+     * 중간 평가 (2026-12-04, 데이터 세션):
+     *  - 다이닝 상품 → 상품 (사람 라벨 20과제): 서비스 0.793 → ×6 0.829, +0.036 (95% 구간 +0.013 ~ +0.063). 식탁 → 의자 0.83 → 0.93
+     *  - 방 꾸미기 상품 → 상품 (Claude 대리 라벨 28과제): ×3/6/10 모두 +0.005 이하, 구간이 0을 포함 → 켜지 않음
+     *  - 공간 사진 기준(침실·책상): 효과 0 → 공간만 보는 흐름에는 쓰지 않음
+     */
+    val pairModel: Double = 6.0,
+    /** 학습 모델 어울림을 쓰는 품목 묶음. 기준 상품과 후보가 모두 여기 속할 때만 (효과를 확인한 다이닝) */
+    val pairModelScopes: Set<String> = setOf("dining_furniture", "tableware", "table_linens"),
+    /**
+     * "+ 비슷한 상품"에서 색·마감·소재에 곱하는 배수. 사진이 주인공이고 태그는 비슷할 때 가르는 정도.
+     * 비슷한 상품 평가: 사진만 0.842 / 0.707, 서비스(사진 + 태그 전부) 0.688 / 0.595 → 태그가 순위를 흐렸다
+     */
+    val pieceTagScale: Double = 0.1,
 ) {
     fun roomScaleFor(scope: String?): Double = scope?.let { roomScaleByScope[it] } ?: defaultRoomScale
+
+    fun pairModelWeightFor(anchorScope: String?, candidateScope: String?): Double =
+        if (anchorScope in pairModelScopes && candidateScope in pairModelScopes) pairModel else 0.0
 }
 
 class WeightedCompatibilityScoring(
     private val weights: CompatibilityWeights = CompatibilityWeights(),
-    override val version: String = "rules-20261202-piece2",
+    override val version: String = VERSION,
 ) : ScoringStrategy {
+
+    override fun usesPairModel(anchor: Product): Boolean =
+        weights.pairModel > 0.0 && anchor.scope in weights.pairModelScopes
 
     override fun score(
         anchor: Product,
         candidate: Product,
         imageSimilarity: Double,
         room: RoomContext?,
+        pairSimilarity: Double?,
     ): ScoreBreakdown {
         val a = anchor.attributes
         val c = candidate.attributes
@@ -146,6 +176,10 @@ class WeightedCompatibilityScoring(
                 add(ScoreComponent(ScoreKind.IMAGE, weights.image * imageSimilarity, "이미지 유사 %.2f".format(imageSimilarity)))
             }
             room?.let { addAll(roomComponents(it, c, weights.roomScaleFor(candidate.scope))) }
+            val pairWeight = weights.pairModelWeightFor(anchor.scope, candidate.scope)
+            if (pairWeight > 0.0 && pairSimilarity != null && pairSimilarity > 0.0) {
+                add(ScoreComponent(ScoreKind.PAIR_MODEL, pairWeight * pairSimilarity, "함께 고르는 조합 %.2f".format(pairSimilarity)))
+            }
         }
         return ScoreBreakdown(components)
     }
@@ -161,11 +195,11 @@ class WeightedCompatibilityScoring(
         })
 
     /**
-     * 사진 속 가구와 비슷한 상품. 비중은 기준 상품 추천과 같다 (이미지 10, 색 3, 마감 2, 소재 1.5).
-     *  - 사진이 주인공이다: 메시 의자인지 벨벳 의자인지 같은 종류 차이는 태그에 없고 사진에는 있다
-     *    (데이터 세션 책상 의자 분석: 종류 태그 하나로는 사진 속 방과의 어울림을 못 가른다)
+     * 사진 속 가구와 비슷한 상품 (사진 인식·검색. 어울림 추천이 아니다).
+     *  - 사진이 주인공: 이미지 10. 메시 의자인지 벨벳 의자인지 같은 종류 차이는 태그에 없고 사진에는 있다
+     *  - 색·마감·소재는 pieceTagScale(0.1) 배로만 더해, 사진 점수가 비슷할 때 가르는 정도로 쓴다
+     *  - 비슷한 상품 평가 (2026-12-04): 사진만 0.842 / 0.707 > 서비스(태그 전부) 0.688 / 0.595, SPiKE 효과 없음
      *  - 스타일·가격·브랜드는 사진 속 가구에서 알 수 없어 보지 않는다
-     *  - 사람 판단 평가 전의 출발값이다. 책상 의자·침대 과제로 다시 잰다
      */
     override fun scoreForPiece(candidate: Product, piece: RoomPiece, pieceImageSimilarity: Double): ScoreBreakdown =
         ScoreBreakdown(buildList {
@@ -174,16 +208,17 @@ class WeightedCompatibilityScoring(
                 add(ScoreComponent(ScoreKind.IMAGE, weights.image * pieceImageSimilarity,
                     "사진 속 가구와 유사 %.2f".format(pieceImageSimilarity)))
             }
+            val tag = weights.pieceTagScale
             val sharedColors = c.colors.map { it.base }.filter { it in piece.colors }.distinct()
             if (sharedColors.isNotEmpty() && piece.colors.isNotEmpty()) {
-                add(ScoreComponent(ScoreKind.COLOR, weights.color * sharedColors.size / piece.colors.size,
+                add(ScoreComponent(ScoreKind.COLOR, tag * weights.color * sharedColors.size / piece.colors.size,
                     "같은 색 ${sharedColors.joinToString("/")}"))
             }
             (piece.finishes intersect c.finishes).takeIf { it.isNotEmpty() }?.let {
-                add(ScoreComponent(ScoreKind.FINISH, weights.finish, "같은 마감 ${it.joinToString("/")}"))
+                add(ScoreComponent(ScoreKind.FINISH, tag * weights.finish, "같은 마감 ${it.joinToString("/")}"))
             }
             (piece.materials intersect c.materials).takeIf { it.isNotEmpty() }?.let {
-                add(ScoreComponent(ScoreKind.MATERIAL, weights.material, "같은 소재 ${it.joinToString("/")}"))
+                add(ScoreComponent(ScoreKind.MATERIAL, tag * weights.material, "같은 소재 ${it.joinToString("/")}"))
             }
         })
 
@@ -248,6 +283,9 @@ class WeightedCompatibilityScoring(
         }
 
     companion object {
+        /** 가중치를 바꾸면 버전도 바꾼다 (행동 기록에서 버전별 성과를 나눠 본다) */
+        const val VERSION = "rules-20261204-pair6"
+
         fun default() = WeightedCompatibilityScoring()
     }
 }

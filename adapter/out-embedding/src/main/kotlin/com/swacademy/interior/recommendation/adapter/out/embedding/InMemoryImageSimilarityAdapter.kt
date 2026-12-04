@@ -68,6 +68,13 @@ class EmbeddingStore(
         return sum
     }
 
+    /** a, b 행의 코사인 (정규화하지 않은 벡터도 길이를 나눠 계산). 길이가 0이면 0 */
+    fun cosine(a: Int, b: Int): Double {
+        val na = kotlin.math.sqrt(dot(a, a))
+        val nb = kotlin.math.sqrt(dot(b, b))
+        return if (na == 0.0 || nb == 0.0) 0.0 else dot(a, b) / (na * nb)
+    }
+
     /** 여러 행의 평균 벡터 (회원이 저장한 상품 벡터들의 평균 = 회원 벡터) */
     fun meanOf(rows: List<Int>): FloatArray {
         require(rows.isNotEmpty()) { "평균낼 행이 없습니다" }

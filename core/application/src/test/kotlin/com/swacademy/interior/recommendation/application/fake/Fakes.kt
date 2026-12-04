@@ -101,6 +101,21 @@ class FakePersonalTastePort : PersonalTastePort {
         val found = candidateIds.mapNotNull { id -> scores[id]?.let { id to it } }.toMap()
         return if (found.isEmpty()) TasteScores.NONE else TasteScores(found, setOf(v))
     }
+
+    private val pairs = mutableMapOf<ProductId, Map<ProductId, Double>>()
+
+    /** 기준 상품 ↔ 후보 코사인을 미리 정해 둔다 (모델에 없는 후보는 빼고 넣는다) */
+    fun pairs(version: String, anchor: Product, scores: Map<Product, Double>) {
+        this.version = version
+        pairs[anchor.id] = scores.mapKeys { it.key.id }
+    }
+
+    override fun pairScores(anchorId: ProductId, candidateIds: List<ProductId>): TasteScores {
+        val v = version ?: return TasteScores.NONE
+        val known = pairs[anchorId] ?: return TasteScores.NONE
+        val found = candidateIds.mapNotNull { id -> known[id]?.let { id to it } }.toMap()
+        return if (found.isEmpty()) TasteScores.NONE else TasteScores(found, setOf(v))
+    }
 }
 
 /** 회원별 저장한 상품 (최근 순) */

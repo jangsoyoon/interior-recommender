@@ -11,6 +11,7 @@ import com.swacademy.interior.recommendation.application.port.out.RoomContextPor
 import com.swacademy.interior.recommendation.domain.Category
 import com.swacademy.interior.recommendation.domain.CategoryRecommendation
 import com.swacademy.interior.recommendation.domain.Product
+import com.swacademy.interior.recommendation.domain.ProductId
 import com.swacademy.interior.recommendation.domain.RankingPolicy
 import com.swacademy.interior.recommendation.domain.Recommendation
 import com.swacademy.interior.recommendation.domain.RecommendationException
@@ -29,7 +30,7 @@ class RecommendCompatibleItemsService(
     private val roomContextPort: RoomContextPort,
     private val scoringStrategy: ScoringStrategy,
     memberLikes: MemberLikesPort,
-    personalTaste: PersonalTastePort,
+    private val personalTaste: PersonalTastePort,
 ) : RecommendCompatibleItemsUseCase {
 
     private val tasteReorder = TasteReorder(memberLikes, personalTaste)
@@ -46,18 +47,33 @@ class RecommendCompatibleItemsService(
         val room = command.analysisId?.let { roomContextPort.findCompleted(it) }
 
         val taste = tasteReorder.forMember(command.memberId)
-        val groups = targets.mapNotNull { recommendWithin(anchor, it, command.topN, room, taste) }
-        // 규칙 버전 + (적용했으면) 취향 모델 버전. 행동 기록에 남아 버전별 성과를 나눠 볼 수 있다
-        return Recommendation(anchor, groups, roomApplied = room != null, modelVersion = taste.versionOf(scoringStrategy.version))
+        val pairModels = sortedSetOf<String>()
+        val groups = targets.mapNotNull { recommendWithin(anchor, it, command.topN, room, taste, pairModels) }
+        // 규칙 버전 + (쓴 경우) 어울림 모델 버전 + 취향 모델 버전. 행동 기록에 남아 버전별 성과를 나눠 볼 수 있다
+        val rules = if (pairModels.isEmpty()) scoringStrategy.version
+        else "${scoringStrategy.version}+pair-${pairModels.joinToString(",")}"
+        return Recommendation(anchor, groups, roomApplied = room != null, modelVersion = taste.versionOf(rules))
     }
 
-    /** 카테고리 하나 안에서: 후보 → 이미지 유사도 정규화 → 어울림 점수(+ 공간) → 정렬 → 취향으로 다듬기 → 상위 topN */
+    /** 학습 모델 어울림 (후보 품목 안 0~1, 벡터 없는 후보는 중립). 쓰지 않는 기준 상품·품목이면 빈 맵 */
+    private fun pairSimilarity(anchor: Product, candidates: List<Product>, usedModels: MutableSet<String>): Map<ProductId, Double> {
+        if (!scoringStrategy.usesPairModel(anchor) || !personalTaste.isEnabled()) return emptyMap()
+        val ids = candidates.map { it.id }
+        val result = personalTaste.pairScores(anchor.id, ids)
+        if (result.isEmpty()) return emptyMap()
+        val normalized = RankingPolicy.normalizePairSimilarity(result.scores, ids)
+        if (normalized.isNotEmpty()) usedModels += result.modelVersions
+        return normalized
+    }
+
+    /** 카테고리 하나 안에서: 후보 → 이미지 유사도 정규화 → 어울림 점수(+ 공간, + 다이닝이면 학습 모델 어울림) → 정렬 → 취향으로 다듬기 → 상위 topN */
     private fun recommendWithin(
         anchor: Product,
         category: Category,
         topN: Int,
         room: RoomContext?,
         taste: TasteReorder.Session,
+        pairModels: MutableSet<String>,
     ): CategoryRecommendation? {
         val candidates = productRepository.findRecommendableByCategory(category)
             .filterNot { it.id == anchor.id }
@@ -67,9 +83,10 @@ class RecommendCompatibleItemsService(
             imageSimilarityPort.similarities(anchor.id, candidates.map { it.id })
         )
         val hiddenGems = RankingPolicy.hiddenGemsAmong(candidates)
+        val pair = pairSimilarity(anchor, candidates, pairModels)
 
         val ranked = candidates
-            .map { it to scoringStrategy.score(anchor, it, imageSimilarity[it.id] ?: 0.0, room) }
+            .map { it to scoringStrategy.score(anchor, it, imageSimilarity[it.id] ?: 0.0, room, pair[it.id]) }
             .sortedWith(RankingPolicy.byCompatibility)
             .let(taste::apply)
 

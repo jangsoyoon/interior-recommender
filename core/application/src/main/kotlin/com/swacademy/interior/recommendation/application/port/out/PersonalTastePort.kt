@@ -7,8 +7,10 @@ import com.swacademy.interior.recommendation.domain.ProductId
  * 팀원이 내보낸 export 폴더(item_emb.f32 + item_ids.txt + manifest.json)를 어댑터가 읽는다.
  * 모델은 여러 개일 수 있다 (다이닝, 방 꾸미기를 따로 학습). 폴더가 없으면 꺼진 상태 → 추천은 지금과 똑같이 동작한다.
  *
- * 상품 벡터끼리의 가까움은 쓰지 않는다. 팀원 보고서: 가까운 상품 10개 중 81%가 같은 품목이라
- * "식탁에 어울리는 의자"처럼 품목을 건너는 용도에는 약하고, 학습도 "사용자 · 상품" 점수로만 했다.
+ * 상품 벡터끼리의 가까움(pairScores)은 기준 상품이 있는 다이닝 추천에서만 쓴다.
+ * 팀원 보고서로는 가까운 상품 10개 중 81%가 같은 품목이라 품목을 건너는 데 약해 보였지만,
+ * 후보 품목 안에서 0~1로 다시 펴서 쓰면 다이닝 상품 → 상품 평가에서 +0.036 (식탁 → 의자 0.83 → 0.93) 이었다.
+ * 방 꾸미기에서는 효과가 없어 쓰지 않는다 (어디에 쓸지는 ScoringStrategy 가 정한다).
  */
 interface PersonalTastePort {
     /** 적재된 모델이 하나라도 있는지 */
@@ -20,6 +22,12 @@ interface PersonalTastePort {
      * 다른 모델의 벡터는 서로 비교할 수 없어서 섞지 않는다 (다이닝에서 저장한 그릇은 침대 순서에 영향 없음)
      */
     fun tasteScores(likedIds: List<ProductId>, candidateIds: List<ProductId>): TasteScores
+
+    /**
+     * 기준 상품과 후보의 코사인 (길이를 1로 맞춘 상품 벡터끼리). 기준 상품이 있는 모델 안의 후보만 매긴다.
+     * 기준 상품이 어느 모델에도 없으면 NONE.
+     */
+    fun pairScores(anchorId: ProductId, candidateIds: List<ProductId>): TasteScores
 }
 
 /** 후보별 취향 점수와, 점수를 매긴 모델 버전 (응답·행동 기록에 남긴다) */

@@ -38,6 +38,12 @@ interior:
     dirs: ${INTERIOR_SPIKE_DIRS:}
     # 예전 이름 (폴더 하나). 넣어 두었으면 dirs 앞에 붙는다
     dir: ${INTERIOR_SPIKE_DIR:}
+  scoring:
+    # 비워 두면 코드 기본값 (CompatibilityWeights). 바꾸면 version 도 새 이름으로 주는 게 좋다
+    # pair-model: 6.0               # 다이닝 상품 → 상품 학습 모델 어울림. 0이면 끔
+    # pair-model-scopes: dining_furniture,tableware,table_linens
+    # piece-tag-scale: 0.1          # + 비슷한 상품의 색·마감·소재 배수
+    version: ${INTERIOR_SCORING_VERSION:}
   photo-storage:
     # 업로드 사진 저장 폴더. 파이썬 워커도 같은 경로를 읽는다
     root: ${INTERIOR_PHOTO_DIR:./data/photos}
