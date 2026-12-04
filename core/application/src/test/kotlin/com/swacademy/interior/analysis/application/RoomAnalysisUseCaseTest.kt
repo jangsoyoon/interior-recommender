@@ -9,6 +9,7 @@ import com.swacademy.interior.analysis.application.port.out.AnalysisJobQueuePort
 import com.swacademy.interior.analysis.application.port.out.PhotoKind
 import com.swacademy.interior.analysis.application.port.out.PhotoStoragePort
 import com.swacademy.interior.analysis.application.port.out.RoomAnalysisRepository
+import com.swacademy.interior.analysis.application.port.out.StoredPhoto
 import com.swacademy.interior.analysis.application.service.RoomAnalysisService
 import com.swacademy.interior.analysis.domain.AnalysisStatus
 import com.swacademy.interior.analysis.domain.RoomAnalysis
@@ -60,6 +61,15 @@ class RoomAnalysisUseCaseTest {
     }
 
     @Test
+    fun `형식은 이미지라도 실제로 읽을 수 없는 사진이면 거절하고 큐에 넣지 않는다`() {
+        storage.unreadable = true
+
+        assertThatThrownBy { request.request(RequestRoomAnalysisCommand(roomPhoto = jpeg())) }
+            .isInstanceOf(RoomAnalysisException.InvalidPhoto::class.java)
+        assertThat(queue.enqueued).isEmpty()
+    }
+
+    @Test
     fun `워커가 완료를 알리면 공간 속성을 조회할 수 있다`() {
         val id = request.request(RequestRoomAnalysisCommand(roomPhoto = jpeg())).id
 
@@ -93,7 +103,14 @@ private class FakeRoomAnalysisRepository : RoomAnalysisRepository {
 }
 
 private class FakePhotoStorage : PhotoStoragePort {
-    override fun store(analysisId: String, kind: PhotoKind, photo: PhotoUpload) = "/fake/$analysisId/${kind.fileStem}"
+    var unreadable = false
+
+    override fun store(analysisId: String, kind: PhotoKind, photo: PhotoUpload): String {
+        require(!unreadable) { "읽을 수 없는 사진" }
+        return "/fake/$analysisId/${kind.fileStem}"
+    }
+
+    override fun read(path: String): StoredPhoto? = null
 }
 
 private class FakeJobQueue : AnalysisJobQueuePort {

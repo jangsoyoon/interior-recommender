@@ -44,6 +44,8 @@ class GlobalExceptionHandler {
         is BoardException.NotFound -> problem(ErrorCode.BOARD_NOT_FOUND, e.message)
         is BoardException.NotOwner -> problem(ErrorCode.BOARD_NOT_OWNER, e.message)
         is BoardException.ProductNotFound -> problem(ErrorCode.BOARD_PRODUCT_NOT_FOUND, e.message)
+        is BoardException.PhotoNotFound -> problem(ErrorCode.BOARD_PHOTO_NOT_FOUND, e.message)
+        is BoardException.PhotoNotAllowed -> problem(ErrorCode.BOARD_PHOTO_NOT_ALLOWED, e.message)
     }
 
     /** 도메인의 상태 전환 규칙 위반 (예: 이미 완료된 분석을 다시 완료) */

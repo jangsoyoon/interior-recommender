@@ -65,6 +65,8 @@
   .board-chip { padding: 8px 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); cursor: pointer; font-size: 13px; }
   .board-chip.active { background: var(--accent); color: var(--surface); border-color: var(--accent); }
   .lock { font-size: 11px; opacity: 0.8; margin-left: 4px; }
+  .photo-card img { height: 180px; object-fit: cover; background: var(--bg); }
+  .photo-upload { margin-top: 14px; padding: 12px 14px; border: 1px dashed var(--line); border-radius: 10px; }
 </style>
 </head>
 <body>
@@ -135,6 +137,7 @@
       <h2>내 보드</h2>
       <div class="muted">저장한 짝꿍을 공간마다 모아 둬요. 보드는 직접 공개하기 전까지 나만 볼 수 있어요.</div>
       <div id="boardList" class="board-list" style="margin-top:12px"></div>
+      <div class="row" style="margin-top:10px"><button id="newInspirationBtn">+ 추구미 보드</button></div>
     </section>
     <section id="boardDetail" hidden>
       <div class="row">
@@ -144,6 +147,15 @@
         <button id="copyLinkBtn" hidden>링크 복사</button>
         <button id="deleteBoardBtn">보드 삭제</button>
       </div>
+      <div id="photoUpload" class="photo-upload" hidden>
+        <div class="row">
+          <input id="inspirationPhoto" type="file" accept="image/jpeg,image/png,image/webp">
+          <button id="uploadPhotoBtn" class="primary">사진 올리기</button>
+          <span id="uploadStatus" class="status"></span>
+        </div>
+        <div class="muted" style="margin-top:6px">따라 하고 싶은 집 사진을 올려요. 촬영 위치·기기 정보는 저장하기 전에 모두 지워요.</div>
+      </div>
+      <div id="boardPhotos" class="grid"></div>
       <div id="boardItems" class="grid"></div>
     </section>
   </div>
@@ -474,11 +486,15 @@ async function loadBoards() {
   if (!state.member) return;
   const r = await api("/api/v1/me/boards");
   state.boards = r.ok ? r.data : [];
+  // 상품 저장은 우리 집 보드에 (추구미 보드는 사진을 모으는 곳)
+  const homes = homeBoards();
   const remembered = localStorage.getItem(boardKey());
-  state.boardId = state.boards.some(b => b.boardId === remembered) ? remembered : state.boards[0]?.boardId || null;
+  state.boardId = homes.some(b => b.boardId === remembered) ? remembered : homes[0]?.boardId || null;
   await refreshSaved();
   renderBoardPicker();
 }
+
+const homeBoards = () => state.boards.filter(b => b.kind === "HOME");
 
 /** 지금 고른 보드에 이미 있는 상품은 처음부터 "저장됨" */
 async function refreshSaved() {
@@ -495,7 +511,7 @@ function renderBoardPicker() {
     box = document.createElement("span"); box.id = "boardPicker"; box.className = "row";
     $("account").prepend(box);
   }
-  const options = state.boards.map(b =>
+  const options = homeBoards().map(b =>
     `<option value="${esc(b.boardId)}" ${b.boardId === state.boardId ? "selected" : ""}>${esc(b.title)} (${b.pinCount})</option>`).join("");
   box.innerHTML = `<span class="muted">담을 보드</span>
     <select id="boardSelect">${options || `<option value="">아직 없음</option>`}</select>
@@ -549,7 +565,8 @@ async function renderBoardsTab() {
   state.boards.forEach(b => {
     const chip = document.createElement("button");
     chip.className = "board-chip" + (b.boardId === state.openBoardId ? " active" : "");
-    chip.innerHTML = `${esc(b.title)} · ${b.pinCount}<span class="lock">${b.visibility === "PUBLIC" ? "공개" : "비공개"}</span>`;
+    const count = b.kind === "INSPIRATION" ? `사진 ${b.photoCount}` : b.pinCount;
+    chip.innerHTML = `${b.kind === "INSPIRATION" ? "✨ " : ""}${esc(b.title)} · ${count}<span class="lock">${b.visibility === "PUBLIC" ? "공개" : "비공개"}</span>`;
     chip.onclick = () => openBoard(b.boardId);
     $("boardList").appendChild(chip);
   });
@@ -589,6 +606,7 @@ async function openBoard(boardId) {
     state.openBoardId = null;
     renderBoardsTab();
   };
+  renderBoardPhotos(b);
   $("boardItems").innerHTML = "";
   b.items.forEach(item => {
     const el = document.createElement("div"); el.className = "card";
@@ -604,7 +622,79 @@ async function openBoard(boardId) {
     };
     $("boardItems").appendChild(el);
   });
-  if (!b.items.length) $("boardItems").innerHTML = `<div class="muted">아직 담은 상품이 없어요.</div>`;
+  // 추구미 보드는 사진이 주인공이라, 담은 상품이 없으면 안내를 띄우지 않는다
+  if (!b.items.length && b.kind === "HOME") $("boardItems").innerHTML = `<div class="muted">아직 담은 상품이 없어요.</div>`;
+}
+
+// ── 추구미 보드: 사진 올리기·보기·빼기 ──
+const ANALYSIS_LABEL = { PENDING: "분석 대기 중", PROCESSING: "분석 중", FAILED: "분석 실패" };
+
+function renderBoardPhotos(b) {
+  const inspiration = b.kind === "INSPIRATION";
+  $("photoUpload").hidden = !(inspiration && b.editable);
+  $("uploadStatus").textContent = "";
+  $("boardPhotos").innerHTML = "";
+  if (!inspiration) return;
+
+  $("uploadPhotoBtn").onclick = () => uploadInspiration(b.boardId);
+  b.photos.forEach(photo => {
+    const el = document.createElement("div"); el.className = "card photo-card";
+    el.innerHTML = `<img src="${esc(photo.url)}" loading="lazy" alt="">
+      <div class="meta" data-a="status">분석 확인 중...</div><div class="chips" data-a="chips"></div>
+      ${b.editable ? `<div class="actions"><button data-a="remove">빼기</button></div>` : ""}`;
+    if (b.editable) el.querySelector('[data-a="remove"]').onclick = async () => {
+      if (!confirm("이 사진을 보드에서 뺄까요?")) return;
+      await api(`/api/v1/me/boards/${b.boardId}/photos/${encodeURIComponent(photo.analysisId)}`, "DELETE");
+      renderBoardsTab();
+    };
+    $("boardPhotos").appendChild(el);
+    showPhotoAnalysis(el, photo.analysisId);
+  });
+  if (!b.photos.length) $("boardPhotos").innerHTML = `<div class="muted">아직 올린 사진이 없어요.</div>`;
+}
+
+/** 사진마다 분석 결과(스타일·색)를 붙이고, 아직이면 잠시 뒤 다시 본다 */
+async function showPhotoAnalysis(el, analysisId) {
+  if (!el.isConnected) return;  // 다른 보드로 넘어갔으면 그만
+  const r = await api("/api/v1/room-analyses/" + encodeURIComponent(analysisId));
+  const status = el.querySelector('[data-a="status"]');
+  if (!r.ok) { status.textContent = ""; return; }
+  if (r.data.status === "DONE") {
+    const p = r.data.profile;
+    status.textContent = `가구 ${(p.furniture || []).length}개 찾음`;
+    el.querySelector('[data-a="chips"]').innerHTML = [...p.styles, ...p.colors]
+      .map(v => `<span class="chip room">${esc(v)}</span>`).join("");
+    return;
+  }
+  status.textContent = ANALYSIS_LABEL[r.data.status] || r.data.status;
+  status.className = "meta" + (r.data.status === "FAILED" ? " status failed" : "");
+  if (r.data.status !== "FAILED") setTimeout(() => showPhotoAnalysis(el, analysisId), 3000);
+}
+
+async function uploadInspiration(boardId) {
+  const file = $("inspirationPhoto").files[0];
+  if (!file) { alert("올릴 사진을 골라 주세요."); return; }
+  const form = new FormData();
+  form.append("photo", file);
+  $("uploadStatus").textContent = "올리는 중..."; $("uploadStatus").className = "status";
+  const resp = await fetch(`/api/v1/me/boards/${boardId}/photos`, { method: "POST", body: form, headers: csrfHeaders() });
+  const body = await resp.json().catch(() => null);
+  if (!resp.ok) {
+    $("uploadStatus").textContent = body?.detail || "올리지 못했어요."; $("uploadStatus").className = "status failed";
+    return;
+  }
+  $("inspirationPhoto").value = "";
+  renderBoardsTab();
+}
+
+async function createInspirationBoard() {
+  if (!state.member) { askLogin(); return; }
+  const title = prompt("추구미 보드 이름 (예: 우드톤 거실, 호텔 침실)", "추구미");
+  if (!title || !title.trim()) return;
+  const r = await api("/api/v1/me/boards", "POST", { kind: "INSPIRATION", title: title.trim() });
+  if (!r.ok) { alert(r.data?.detail || "보드를 만들지 못했어요."); return; }
+  state.openBoardId = r.data.boardId;
+  renderBoardsTab();
 }
 
 // ── 시작 ──
@@ -619,6 +709,7 @@ async function init() {
   $("category").innerHTML = options; $("roomCategory").innerHTML = options;
 }
 $("analyzeBtn").onclick = analyze;
+$("newInspirationBtn").onclick = createInspirationBoard;
 $("roomCategory").onchange = loadRoomPicks;
 $("searchBtn").onclick = search;
 $("query").onkeydown = (e) => { if (e.key === "Enter") search(); };

@@ -1,5 +1,10 @@
 package com.swacademy.interior.board.adapter.`in`.web
 
+import com.swacademy.interior.analysis.adapter.`in`.web.RoomAnalysisResponse
+import com.swacademy.interior.analysis.application.port.`in`.PhotoUpload
+import com.swacademy.interior.board.application.port.`in`.AddInspirationPhotoCommand
+import com.swacademy.interior.board.application.port.`in`.InspirationPhotoUseCase
+import com.swacademy.interior.analysis.adapter.`in`.web.toResponse as toAnalysisResponse
 import com.swacademy.interior.board.application.port.`in`.BoardSummary
 import com.swacademy.interior.board.application.port.`in`.BoardView
 import com.swacademy.interior.board.application.port.`in`.CreateBoardCommand
@@ -15,7 +20,9 @@ import com.swacademy.interior.recommendation.adapter.`in`.web.toSummary
 import jakarta.validation.Valid
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Size
+import org.springframework.http.CacheControl
 import org.springframework.http.HttpStatus
+import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
 import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.web.bind.annotation.DeleteMapping
@@ -25,8 +32,12 @@ import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RequestPart
 import org.springframework.web.bind.annotation.RestController
+import org.springframework.web.multipart.MultipartFile
+import java.net.URI
 import java.time.Instant
+import java.util.concurrent.TimeUnit
 
 /** 내 보드 (로그인 필요: /api/v1/me 아래) */
 @RestController
@@ -35,6 +46,7 @@ class MyBoardController(
     private val manage: ManageBoardUseCase,
     private val pins: PinProductUseCase,
     private val view: ViewBoardUseCase,
+    private val photos: InspirationPhotoUseCase,
 ) {
     @GetMapping
     fun myBoards(@AuthenticationPrincipal me: MemberPrincipal): List<BoardSummaryResponse> =
@@ -81,6 +93,30 @@ class MyBoardController(
         @PathVariable boardId: String,
         @PathVariable itemId: String,
     ): PinResponse = PinResponse(pins.unpin(me.memberId, boardId, itemId))
+
+    /**
+     * 추구미 사진 올리기. 위치 정보 등 메타데이터를 지운 뒤 저장하고 분석을 요청한다.
+     * 분석은 비동기라 202와 분석 조회 주소를 돌려준다
+     */
+    @PostMapping("/{boardId}/photos", consumes = [MediaType.MULTIPART_FORM_DATA_VALUE])
+    fun addPhoto(
+        @AuthenticationPrincipal me: MemberPrincipal,
+        @PathVariable boardId: String,
+        @RequestPart("photo") photo: MultipartFile,
+    ): ResponseEntity<RoomAnalysisResponse> {
+        val upload = PhotoUpload(photo.originalFilename, photo.contentType, photo.bytes)
+        val analysis = photos.add(AddInspirationPhotoCommand(me.memberId, boardId, upload))
+        return ResponseEntity.accepted()
+            .location(URI.create("/api/v1/room-analyses/${analysis.id}"))
+            .body(analysis.toAnalysisResponse())
+    }
+
+    @DeleteMapping("/{boardId}/photos/{analysisId}")
+    fun removePhoto(
+        @AuthenticationPrincipal me: MemberPrincipal,
+        @PathVariable boardId: String,
+        @PathVariable analysisId: String,
+    ): PinResponse = PinResponse(photos.remove(me.memberId, boardId, analysisId))
 }
 
 /** 보드 보기: 공개 보드는 누구나, 비공개 보드는 주인만 (아니면 404) */
@@ -88,10 +124,28 @@ class MyBoardController(
 @RequestMapping("/api/v1/boards")
 class BoardController(
     private val view: ViewBoardUseCase,
+    private val photos: InspirationPhotoUseCase,
 ) {
     @GetMapping("/{boardId}")
     fun board(@AuthenticationPrincipal viewer: MemberPrincipal?, @PathVariable boardId: String): BoardResponse =
         view.board(boardId, viewer?.memberId).toResponse()
+
+    /**
+     * 추구미 사진 파일. 보드를 볼 수 있는 사람에게만, 그 보드에 붙은 사진만 내준다.
+     * 비공개로 바뀔 수 있어서 공유 캐시(CDN 등)에는 남기지 않는다 (private)
+     */
+    @GetMapping("/{boardId}/photos/{analysisId}")
+    fun photo(
+        @AuthenticationPrincipal viewer: MemberPrincipal?,
+        @PathVariable boardId: String,
+        @PathVariable analysisId: String,
+    ): ResponseEntity<ByteArray> {
+        val photo = photos.photo(boardId, analysisId, viewer?.memberId)
+        return ResponseEntity.ok()
+            .contentType(MediaType.parseMediaType(photo.contentType))
+            .cacheControl(CacheControl.maxAge(10, TimeUnit.MINUTES).cachePrivate())
+            .body(photo.bytes)
+    }
 }
 
 data class CreateBoardRequest(
@@ -125,6 +179,15 @@ data class BoardResponse(
     val createdAt: Instant,
     /** 담은 순서대로 */
     val items: List<ProductSummaryResponse>,
+    /** 추구미 사진 (올린 순서대로). 우리 집 보드는 빈 목록 */
+    val photos: List<BoardPhotoResponse>,
+)
+
+data class BoardPhotoResponse(
+    val analysisId: String,
+    /** 사진 파일 주소 (보드 공개 여부를 따른다) */
+    val url: String,
+    val addedAt: Instant,
 )
 
 data class BoardSummaryResponse(
@@ -133,6 +196,7 @@ data class BoardSummaryResponse(
     val title: String,
     val visibility: Visibility,
     val pinCount: Int,
+    val photoCount: Int,
     val coverImageUrl: String?,
     val createdAt: Instant,
 )
@@ -145,7 +209,10 @@ fun BoardView.toResponse() = BoardResponse(
     editable = editable,
     createdAt = board.createdAt,
     items = products.map { it.toSummary() },
+    photos = photos.map { BoardPhotoResponse(it.analysisId, photoUrl(board.id, it.analysisId), it.addedAt) },
 )
+
+private fun photoUrl(boardId: String, analysisId: String) = "/api/v1/boards/$boardId/photos/$analysisId"
 
 fun BoardSummary.toResponse() = BoardSummaryResponse(
     boardId = board.id,
@@ -153,6 +220,8 @@ fun BoardSummary.toResponse() = BoardSummaryResponse(
     title = board.title,
     visibility = board.visibility,
     pinCount = pinCount,
-    coverImageUrl = cover?.imageUrl,
+    photoCount = photoCount,
+    // 추구미 보드는 내가 올린 사진이 대표, 없으면 담은 상품
+    coverImageUrl = coverPhotoId?.let { photoUrl(board.id, it) } ?: cover?.imageUrl,
     createdAt = board.createdAt,
 )

@@ -53,29 +53,24 @@ class BoardService(
         val covers = mine.mapNotNull { it.pins().lastOrNull()?.itemId }.map(::ProductId)
         val byId = products.findAllByIds(covers).associateBy { it.id }
         return mine.map { board ->
-            BoardSummary(board, board.pins().size, board.pins().lastOrNull()?.let { byId[ProductId(it.itemId)] })
+            val photos = board.photos()
+            BoardSummary(
+                board = board,
+                pinCount = board.pins().size,
+                cover = board.pins().lastOrNull()?.let { byId[ProductId(it.itemId)] },
+                photoCount = photos.size,
+                coverPhotoId = photos.lastOrNull()?.analysisId,
+            )
         }
     }
 
     @Transactional(readOnly = true)
     override fun board(boardId: String, viewerId: String?): BoardView {
-        val board = visibleBoard(boardId, viewerId)
+        val board = boards.visibleBoard(boardId, viewerId)
         val order = board.pins().map { ProductId(it.itemId) }
         val byId = products.findAllByIds(order).associateBy { it.id }
-        return BoardView(board, order.mapNotNull { byId[it] }, editable = board.isOwnedBy(viewerId))
+        return BoardView(board, order.mapNotNull { byId[it] }, editable = board.isOwnedBy(viewerId), photos = board.photos())
     }
 
-    /** 볼 수 없는 보드는 없는 것처럼 (비공개 보드가 있다는 사실도 숨긴다) */
-    private fun visibleBoard(boardId: String, viewerId: String?): Board {
-        val board = boards.findById(boardId) ?: throw BoardException.NotFound(boardId)
-        if (!board.isVisibleTo(viewerId)) throw BoardException.NotFound(boardId)
-        return board
-    }
-
-    /** 바꾸기는 주인만. 남의 비공개 보드는 없음, 남의 공개 보드는 권한 없음 */
-    private fun ownBoard(memberId: String, boardId: String): Board {
-        val board = visibleBoard(boardId, memberId)
-        if (!board.isOwnedBy(memberId)) throw BoardException.NotOwner(boardId)
-        return board
-    }
+    private fun ownBoard(memberId: String, boardId: String): Board = boards.ownBoard(memberId, boardId)
 }

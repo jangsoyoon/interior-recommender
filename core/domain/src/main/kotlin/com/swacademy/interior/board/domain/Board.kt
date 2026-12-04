@@ -23,7 +23,7 @@ enum class Visibility { PRIVATE, PUBLIC }
 
 /**
  * 보드. 회원이 저장한 상품(핀)을 모은다. 도메인 엔티티와 JPA 엔티티를 통합한다.
- * 상태는 도메인 메서드로만 바뀐다: create → pin/unpin, rename, publish/hide
+ * 상태는 도메인 메서드로만 바뀐다: create → pin/unpin, addPhoto/removePhoto(추구미만), rename, publish/hide
  */
 @Entity
 @Table(name = "board")
@@ -58,8 +58,40 @@ class Board private constructor(
     @OrderColumn(name = "pin_order")
     protected var pins: MutableList<BoardPin> = mutableListOf()
 
+    /** 추구미 사진. 사진 파일과 분석 결과는 공간 분석(analysisId)이 가지고, 보드는 어떤 사진을 모았는지만 안다 */
+    @ElementCollection(fetch = FetchType.LAZY)
+    @CollectionTable(name = "board_photo", joinColumns = [JoinColumn(name = "board_id")])
+    @OrderColumn(name = "photo_order")
+    protected var photos: MutableList<BoardPhoto> = mutableListOf()
+
     /** 담은 순서대로 */
     fun pins(): List<BoardPin> = pins.toList()
+
+    /** 올린 순서대로 */
+    fun photos(): List<BoardPhoto> = photos.toList()
+
+    fun hasPhoto(analysisId: String): Boolean = photos.any { it.analysisId == analysisId }
+
+    /**
+     * 사진을 더 올릴 수 있는지 확인한다. 사진 파일을 저장하기 전에 불러서,
+     * 어차피 못 붙일 사진이 저장소에 남지 않게 한다.
+     */
+    fun checkPhotoSlot() {
+        if (kind != BoardKind.INSPIRATION) throw BoardException.PhotoNotAllowed(id)
+        require(photos.size < MAX_PHOTOS) { "보드 하나에는 사진을 ${MAX_PHOTOS}장까지 올릴 수 있습니다" }
+    }
+
+    /** 추구미 사진을 붙인다. 같은 분석은 한 번만 */
+    fun addPhoto(analysisId: String, at: Instant = Instant.now()): Boolean {
+        require(analysisId.isNotBlank()) { "분석 번호가 비어 있습니다" }
+        checkPhotoSlot()
+        if (hasPhoto(analysisId)) return false
+        photos += BoardPhoto(analysisId, at)
+        return true
+    }
+
+    /** @return 실제로 뺐으면 true */
+    fun removePhoto(analysisId: String): Boolean = photos.removeIf { it.analysisId == analysisId }
 
     fun isOwnedBy(memberId: String?): Boolean = memberId != null && ownerId == memberId
 
@@ -98,6 +130,7 @@ class Board private constructor(
 
     companion object {
         const val MAX_PINS = 200
+        const val MAX_PHOTOS = 100
 
         fun create(ownerId: String, kind: BoardKind, title: String, at: Instant = Instant.now()): Board {
             require(ownerId.isNotBlank()) { "보드 주인이 없습니다" }
@@ -123,6 +156,19 @@ class BoardPin(
     override fun hashCode(): Int = itemId.hashCode()
 }
 
+/** 추구미 보드에 올린 사진 하나 (사진 파일·분석은 공간 분석이 가진다) */
+@Embeddable
+class BoardPhoto(
+    @Column(name = "analysis_id", nullable = false)
+    val analysisId: String,
+
+    @Column(name = "added_at", nullable = false)
+    val addedAt: Instant,
+) {
+    override fun equals(other: Any?): Boolean = other is BoardPhoto && other.analysisId == analysisId
+    override fun hashCode(): Int = analysisId.hashCode()
+}
+
 /** 보드 제목: 앞뒤 공백 없이 1~40자 */
 object BoardTitle {
     private const val MAX = 40
@@ -142,4 +188,10 @@ sealed class BoardException(message: String) : RuntimeException(message) {
     class NotOwner(val boardId: String) : BoardException("내 보드만 바꿀 수 있습니다")
 
     class ProductNotFound(val itemId: String) : BoardException("상품을 찾을 수 없습니다")
+
+    /** 사진은 추구미 보드에만 올릴 수 있다 */
+    class PhotoNotAllowed(val boardId: String) : BoardException("사진은 추구미 보드에만 올릴 수 있습니다")
+
+    /** 이 보드에 없는 사진 (다른 보드의 사진 번호로 파일을 꺼내 보지 못하게) */
+    class PhotoNotFound(val analysisId: String) : BoardException("사진을 찾을 수 없습니다")
 }

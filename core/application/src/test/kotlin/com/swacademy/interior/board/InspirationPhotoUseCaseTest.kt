@@ -1,0 +1,167 @@
+package com.swacademy.interior.board
+
+import com.swacademy.interior.analysis.application.port.`in`.PhotoUpload
+import com.swacademy.interior.analysis.application.port.out.AnalysisJobQueuePort
+import com.swacademy.interior.analysis.application.port.out.PhotoKind
+import com.swacademy.interior.analysis.application.port.out.PhotoStoragePort
+import com.swacademy.interior.analysis.application.port.out.RoomAnalysisRepository
+import com.swacademy.interior.analysis.application.port.out.StoredPhoto
+import com.swacademy.interior.analysis.application.service.RoomAnalysisService
+import com.swacademy.interior.analysis.domain.AnalysisStatus
+import com.swacademy.interior.analysis.domain.RoomAnalysis
+import com.swacademy.interior.analysis.domain.RoomAnalysisException
+import com.swacademy.interior.board.application.port.`in`.AddInspirationPhotoCommand
+import com.swacademy.interior.board.application.port.`in`.CreateBoardCommand
+import com.swacademy.interior.board.application.port.`in`.InspirationPhotoUseCase
+import com.swacademy.interior.board.application.port.`in`.ManageBoardUseCase
+import com.swacademy.interior.board.application.port.out.BoardRepository
+import com.swacademy.interior.board.application.service.BoardService
+import com.swacademy.interior.board.application.service.InspirationPhotoService
+import com.swacademy.interior.board.domain.Board
+import com.swacademy.interior.board.domain.BoardException
+import com.swacademy.interior.board.domain.BoardKind
+import com.swacademy.interior.recommendation.application.fake.FakeProductRepository
+import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.junit.jupiter.api.Test
+
+/** 추구미 사진 UseCase. 인터페이스 기준으로만 테스트한다. */
+class InspirationPhotoUseCaseTest {
+
+    private val boards = PhotoTestBoardRepository()
+    private val storage = InMemoryPhotoStorage()
+    private val queue = RecordingJobQueue()
+    private val analyses = RoomAnalysisService(InMemoryRoomAnalysisRepository(), storage, queue)
+
+    private val manage: ManageBoardUseCase = BoardService(boards, FakeProductRepository())
+    private val photos: InspirationPhotoUseCase = InspirationPhotoService(boards, analyses, analyses, storage)
+
+    private val me = "member-me"
+    private val other = "member-other"
+
+    private fun jpeg(marker: Byte = 7) = PhotoUpload("insp.jpg", "image/jpeg", ByteArray(100) { marker })
+
+    private fun inspirationBoard() = manage.create(CreateBoardCommand(me, BoardKind.INSPIRATION, "추구미"))
+
+    private fun upload(boardId: String, by: String = me, marker: Byte = 7) =
+        photos.add(AddInspirationPhotoCommand(by, boardId, jpeg(marker)))
+
+    @Test
+    fun `추구미 보드에 사진을 올리면 분석이 요청되고 보드에 붙는다`() {
+        val board = inspirationBoard()
+
+        val analysis = upload(board.id)
+
+        assertThat(analysis.status).isEqualTo(AnalysisStatus.PENDING)
+        assertThat(queue.enqueued).containsExactly(analysis.id)
+        assertThat(boards.findById(board.id)!!.photos().map { it.analysisId }).containsExactly(analysis.id)
+    }
+
+    @Test
+    fun `우리 집 보드에는 사진을 올릴 수 없고 파일도 저장하지 않는다`() {
+        val home = manage.create(CreateBoardCommand(me, BoardKind.HOME, "침실"))
+
+        assertThatThrownBy { upload(home.id) }.isInstanceOf(BoardException.PhotoNotAllowed::class.java)
+        assertThat(storage.storedCount()).isZero()
+        assertThat(queue.enqueued).isEmpty()
+    }
+
+    @Test
+    fun `남의 보드에는 올릴 수 없다`() {
+        val board = inspirationBoard()
+
+        assertThatThrownBy { upload(board.id, by = other) }.isInstanceOf(BoardException.NotFound::class.java)
+        manage.publish(me, board.id)
+        assertThatThrownBy { upload(board.id, by = other) }.isInstanceOf(BoardException.NotOwner::class.java)
+        assertThat(storage.storedCount()).isZero()
+    }
+
+    @Test
+    fun `읽을 수 없는 사진은 거절하고 보드에 붙지 않는다`() {
+        val board = inspirationBoard()
+        storage.unreadable = true
+
+        assertThatThrownBy { upload(board.id) }.isInstanceOf(RoomAnalysisException.InvalidPhoto::class.java)
+        assertThat(boards.findById(board.id)!!.photos()).isEmpty()
+    }
+
+    @Test
+    fun `주인은 비공개 보드의 사진을 볼 수 있고 남은 볼 수 없다`() {
+        val board = inspirationBoard()
+        val analysis = upload(board.id, marker = 9)
+
+        assertThat(photos.photo(board.id, analysis.id, me).bytes).containsOnly(9)
+        assertThatThrownBy { photos.photo(board.id, analysis.id, other) }.isInstanceOf(BoardException.NotFound::class.java)
+        assertThatThrownBy { photos.photo(board.id, analysis.id, null) }.isInstanceOf(BoardException.NotFound::class.java)
+    }
+
+    @Test
+    fun `공개하면 남도 사진을 볼 수 있다`() {
+        val board = inspirationBoard()
+        val analysis = upload(board.id)
+        manage.publish(me, board.id)
+
+        assertThat(photos.photo(board.id, analysis.id, other).contentType).isEqualTo("image/jpeg")
+    }
+
+    @Test
+    fun `공개 보드를 통해 다른 보드의 사진을 꺼내 볼 수 없다`() {
+        val open = inspirationBoard().also { manage.publish(me, it.id) }
+        val secret = inspirationBoard()
+        val secretPhoto = upload(secret.id)
+
+        assertThatThrownBy { photos.photo(open.id, secretPhoto.id, other) }
+            .isInstanceOf(BoardException.PhotoNotFound::class.java)
+    }
+
+    @Test
+    fun `빼면 보드에서 사라지고 더 이상 보이지 않는다`() {
+        val board = inspirationBoard()
+        val analysis = upload(board.id)
+
+        assertThat(photos.remove(me, board.id, analysis.id)).isTrue()
+        assertThat(photos.remove(me, board.id, analysis.id)).isFalse()
+        assertThatThrownBy { photos.photo(board.id, analysis.id, me) }.isInstanceOf(BoardException.PhotoNotFound::class.java)
+    }
+}
+
+private class PhotoTestBoardRepository : BoardRepository {
+    private val store = linkedMapOf<String, Board>()
+    override fun save(board: Board): Board = board.also { store[it.id] = it }
+    override fun findById(id: String): Board? = store[id]
+    override fun findByOwnerIdOrderByCreatedAtDesc(ownerId: String): List<Board> =
+        store.values.filter { it.ownerId == ownerId }.reversed()
+    override fun delete(board: Board) {
+        store.remove(board.id)
+    }
+}
+
+private class InMemoryRoomAnalysisRepository : RoomAnalysisRepository {
+    private val store = mutableMapOf<String, RoomAnalysis>()
+    override fun save(analysis: RoomAnalysis): RoomAnalysis = analysis.also { store[it.id] = it }
+    override fun findById(id: String): RoomAnalysis? = store[id]
+}
+
+/** 올린 바이트를 그대로 들고 있는 저장소 (실제 저장소는 메타데이터를 지운 JPEG로 바꾼다) */
+private class InMemoryPhotoStorage : PhotoStoragePort {
+    private val files = mutableMapOf<String, ByteArray>()
+    var unreadable = false
+
+    fun storedCount() = files.size
+
+    override fun store(analysisId: String, kind: PhotoKind, photo: PhotoUpload): String {
+        require(!unreadable) { "읽을 수 없는 사진" }
+        val path = "/mem/$analysisId/${kind.fileStem}.jpg"
+        files[path] = photo.bytes
+        return path
+    }
+
+    override fun read(path: String): StoredPhoto? = files[path]?.let { StoredPhoto(it, "image/jpeg") }
+}
+
+private class RecordingJobQueue : AnalysisJobQueuePort {
+    val enqueued = mutableListOf<String>()
+    override fun enqueue(analysisId: String) {
+        enqueued += analysisId
+    }
+}

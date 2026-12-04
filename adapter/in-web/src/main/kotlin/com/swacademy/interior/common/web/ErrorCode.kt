@@ -25,4 +25,6 @@ enum class ErrorCode(val code: String, val status: HttpStatus, val title: String
     BOARD_NOT_FOUND("BRD-404-001", HttpStatus.NOT_FOUND, "보드를 찾을 수 없습니다"),
     BOARD_PRODUCT_NOT_FOUND("BRD-404-002", HttpStatus.NOT_FOUND, "상품을 찾을 수 없습니다"),
     BOARD_NOT_OWNER("BRD-403-001", HttpStatus.FORBIDDEN, "내 보드만 바꿀 수 있습니다"),
+    BOARD_PHOTO_NOT_FOUND("BRD-404-003", HttpStatus.NOT_FOUND, "사진을 찾을 수 없습니다"),
+    BOARD_PHOTO_NOT_ALLOWED("BRD-400-001", HttpStatus.BAD_REQUEST, "사진은 추구미 보드에만 올릴 수 있습니다"),
 }

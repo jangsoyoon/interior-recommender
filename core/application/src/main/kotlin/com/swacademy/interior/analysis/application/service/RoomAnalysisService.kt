@@ -30,8 +30,8 @@ class RoomAnalysisService(
         command.moodPhoto?.let { validate(it, "분위기 사진") }
 
         val id = RoomAnalysis.newId()
-        val roomPath = photoStorage.store(id, PhotoKind.ROOM, command.roomPhoto)
-        val moodPath = command.moodPhoto?.let { photoStorage.store(id, PhotoKind.MOOD, it) }
+        val roomPath = store(id, PhotoKind.ROOM, command.roomPhoto, "공간 사진")
+        val moodPath = command.moodPhoto?.let { store(id, PhotoKind.MOOD, it, "분위기 사진") }
         val analysis = repository.save(RoomAnalysis.request(id, roomPath, moodPath))
 
         // 워커가 아직 커밋되지 않은 작업을 읽지 않도록, 커밋이 끝난 뒤에 큐에 넣는다
@@ -59,6 +59,14 @@ class RoomAnalysisService(
             throw RoomAnalysisException.InvalidPhoto("$label 는 JPEG, PNG, WEBP만 올릴 수 있습니다")
         }
     }
+
+    /** 저장소는 위치 정보를 지우려고 사진을 다시 그리는데, 그때 읽을 수 없는 파일이면 여기서 거절한다 */
+    private fun store(id: String, kind: PhotoKind, photo: PhotoUpload, label: String): String =
+        try {
+            photoStorage.store(id, kind, photo)
+        } catch (e: IllegalArgumentException) {
+            throw RoomAnalysisException.InvalidPhoto("$label 을(를) 읽을 수 없습니다. JPEG·PNG·WebP 사진인지 확인해 주세요")
+        }
 
     private fun afterCommit(action: () -> Unit) {
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
