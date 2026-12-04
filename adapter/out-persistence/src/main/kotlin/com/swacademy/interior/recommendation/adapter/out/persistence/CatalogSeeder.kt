@@ -1,0 +1,121 @@
+package com.swacademy.interior.recommendation.adapter.out.persistence
+
+import org.apache.commons.csv.CSVFormat
+import org.apache.commons.csv.CSVRecord
+import org.slf4j.LoggerFactory
+import org.springframework.boot.ApplicationArguments
+import org.springframework.boot.ApplicationRunner
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.stereotype.Component
+import org.springframework.transaction.annotation.Transactional
+import java.nio.file.Files
+import java.nio.file.Path
+import java.sql.PreparedStatement
+import java.sql.Types
+
+/**
+ * 파이썬 파이프라인 결과(out/backend/products.csv, complements.csv)를 PostgreSQL에 적재한다.
+ * interior.seed.dir 이 설정됐을 때만 동작하고, 여러 번 실행해도 결과가 같다.
+ *
+ * 두 파일을 한 트랜잭션으로 바꾼다 (카테고리 이름이 바뀌어도 상품과 품목 연결표가 함께 바뀌게).
+ *  - 상품: CSV에 있는 것은 upsert, CSV에 없는 예전 상품은 삭제 (카탈로그가 줄어들어도 옛 상품이 추천에 남지 않게)
+ *  - 품목 연결표: 통째로 교체
+ * 행동 기록(interaction_event)은 상품을 외래 키로 참조하지 않아서, 상품이 빠져도 기록은 그대로 남는다.
+ */
+@Component
+@ConditionalOnProperty(prefix = "interior.seed", name = ["dir"])
+class CatalogSeeder(
+    private val jdbcTemplate: JdbcTemplate,
+    private val properties: SeedProperties,
+) : ApplicationRunner {
+    private val log = LoggerFactory.getLogger(javaClass)
+
+    @Transactional
+    override fun run(args: ApplicationArguments) {
+        val configured = properties.dir?.takeIf { it.isNotBlank() } ?: return
+        val dir = Path.of(configured)
+        val (products, removed) = seedProducts(dir.resolve("products.csv"))
+        val complements = seedComplements(dir.resolve("complements.csv"))
+        log.info("카탈로그 적재 완료: 상품 {}개 (빠진 예전 상품 {}개 삭제), 품목 연결 {}건 ({})", products, removed, complements, dir)
+    }
+
+    /** @return (적재한 상품 수, CSV에 없어 삭제한 예전 상품 수) */
+    private fun seedProducts(file: Path): Pair<Int, Int> {
+        val records = readCsv(file)
+        require(records.isNotEmpty()) { "products.csv 가 비어 있습니다. 카탈로그를 통째로 지우지 않도록 적재를 멈춥니다: $file" }
+        jdbcTemplate.batchUpdate(UPSERT_PRODUCT, records, BATCH_SIZE) { ps, r -> bindProduct(ps, r) }
+        val ids = records.map { it["item_id"] }.toTypedArray()
+        val removed = jdbcTemplate.update("delete from product where not (item_id = any(?))") { ps ->
+            ps.setArray(1, ps.connection.createArrayOf("text", ids))
+        }
+        return records.size to removed
+    }
+
+    private fun seedComplements(file: Path): Int {
+        val records = readCsv(file)
+        jdbcTemplate.update("delete from complement_category")
+        jdbcTemplate.batchUpdate(
+            "insert into complement_category (anchor_category, target_category, sort_order) values (?, ?, ?)",
+            records, BATCH_SIZE,
+        ) { ps, r ->
+            ps.setString(1, r["anchor_category"])
+            ps.setString(2, r["target_category"])
+            ps.setInt(3, r["sort_order"].toInt())
+        }
+        return records.size
+    }
+
+    private fun bindProduct(ps: PreparedStatement, r: CSVRecord) {
+        ps.setString(1, r["item_id"])
+        ps.setString(2, r["name"])
+        ps.setString(3, r["title"])
+        ps.setString(4, r["category"])
+        ps.setString(5, r["scope"])
+        ps.setNullableString(6, r["image_url"])
+        ps.setInt(7, r["review_count"].toInt())
+        r["average_rating"].toBigDecimalOrNull()?.let { ps.setBigDecimal(8, it) } ?: ps.setNull(8, Types.NUMERIC)
+        r["rating_number"].toIntOrNull()?.let { ps.setInt(9, it) } ?: ps.setNull(9, Types.INTEGER)
+        ps.setBoolean(10, r["recommendable"].toBoolean())
+        ps.setTextArray(11, r["styles"])
+        ps.setTextArray(12, r["finishes"])
+        ps.setTextArray(13, r["color_names"])
+        ps.setTextArray(14, r["color_bases"])
+        ps.setTextArray(15, r["materials"])
+        ps.setNullableString(16, r["price_tier"])
+        ps.setNullableString(17, r["brand"])
+    }
+
+    private fun PreparedStatement.setNullableString(index: Int, value: String) =
+        if (value.isBlank()) setNull(index, Types.VARCHAR) else setString(index, value)
+
+    /** CSV의 "A|B|C" → PostgreSQL text[] */
+    private fun PreparedStatement.setTextArray(index: Int, value: String) {
+        val items = if (value.isBlank()) emptyArray() else value.split("|").toTypedArray()
+        setArray(index, connection.createArrayOf("text", items))
+    }
+
+    private fun readCsv(file: Path): List<CSVRecord> =
+        Files.newBufferedReader(file).use { reader ->
+            CSVFormat.DEFAULT.builder().setHeader().setSkipHeaderRecord(true).get()
+                .parse(reader).records
+        }
+
+    companion object {
+        private const val BATCH_SIZE = 500
+
+        private val UPSERT_PRODUCT = """
+            insert into product (item_id, name, title, category, scope, image_url, review_count,
+                                 average_rating, rating_number, recommendable,
+                                 styles, finishes, color_names, color_bases, materials, price_tier, brand)
+            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            on conflict (item_id) do update set
+                name = excluded.name, title = excluded.title, category = excluded.category,
+                scope = excluded.scope, image_url = excluded.image_url, review_count = excluded.review_count,
+                average_rating = excluded.average_rating, rating_number = excluded.rating_number,
+                recommendable = excluded.recommendable, styles = excluded.styles, finishes = excluded.finishes,
+                color_names = excluded.color_names, color_bases = excluded.color_bases,
+                materials = excluded.materials, price_tier = excluded.price_tier, brand = excluded.brand
+        """.trimIndent()
+    }
+}

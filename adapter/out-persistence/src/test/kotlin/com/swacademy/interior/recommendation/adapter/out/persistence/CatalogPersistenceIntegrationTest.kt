@@ -1,0 +1,160 @@
+package com.swacademy.interior.recommendation.adapter.out.persistence
+
+import com.swacademy.interior.recommendation.application.port.out.ComplementCategoryRepository
+import com.swacademy.interior.recommendation.application.port.out.ProductRepository
+import com.swacademy.interior.recommendation.domain.Category
+import com.swacademy.interior.recommendation.domain.Color
+import com.swacademy.interior.recommendation.domain.PriceTier
+import com.swacademy.interior.recommendation.domain.ProductId
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.DefaultApplicationArguments
+import org.springframework.boot.SpringBootConfiguration
+import org.springframework.boot.autoconfigure.EnableAutoConfiguration
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.context.annotation.ComponentScan
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.test.context.DynamicPropertyRegistry
+import org.springframework.test.context.DynamicPropertySource
+import java.nio.file.Files
+import java.nio.file.Path
+
+/**
+ * 실제 PostgreSQL(Testcontainers)에 Flyway로 테이블을 만들고, CSV 적재 → 조회까지 확인한다.
+ * Docker가 실행 중이어야 한다.
+ *
+ * 저장소는 port.out 인터페이스(ProductRepository, ComplementCategoryRepository)로 주입받아 검증한다.
+ */
+@SpringBootTest(classes = [CatalogPersistenceIntegrationTest.TestApplication::class])
+class CatalogPersistenceIntegrationTest {
+
+    @SpringBootConfiguration
+    @EnableAutoConfiguration
+    @ComponentScan(basePackageClasses = [PersistenceConfig::class])
+    class TestApplication
+
+    @Autowired lateinit var products: ProductRepository
+    @Autowired lateinit var complements: ComplementCategoryRepository
+    @Autowired lateinit var seeder: CatalogSeeder
+    @Autowired lateinit var jdbc: JdbcTemplate
+
+    @Test
+    fun `상품 속성이 도메인 모델로 복원된다`() {
+        val table = products.findById(ProductId("T1"))!!
+
+        assertThat(table.category).isEqualTo(Category("Tables"))
+        assertThat(table.attributes.styles).containsExactlyInAnyOrder("Traditional", "Farmhouse")
+        assertThat(table.attributes.colors).containsExactlyInAnyOrder(Color("Walnut", "Brown"), Color("Black", "Black"))
+        assertThat(table.attributes.priceTier).isEqualTo(PriceTier.PREMIUM)
+        assertThat(table.attributes.brand).isEqualTo("East West")
+        assertThat(table.reviewCount).isEqualTo(12)
+        assertThat(table.ratingCount).isEqualTo(120)
+        assertThat(table.popularity()).isEqualTo(120)
+    }
+
+    @Test
+    fun `빈 속성과 없는 가격대는 빈 값으로 복원된다`() {
+        val chair = products.findById(ProductId("C2"))!!
+
+        assertThat(chair.attributes.finishes).isEmpty()
+        assertThat(chair.attributes.priceTier).isNull()
+        assertThat(chair.attributes.brand).isNull()
+    }
+
+    @Test
+    fun `없는 상품은 null이다`() {
+        assertThat(products.findById(ProductId("NOPE"))).isNull()
+    }
+
+    @Test
+    fun `추천 후보 조회는 품질 필터를 통과한 상품만 돌려준다`() {
+        val chairs = products.findRecommendableByCategory(Category("Chairs"))
+
+        assertThat(chairs.map { it.id }).containsExactly(ProductId("C1"))
+    }
+
+    @Test
+    fun `품목 연결표는 정해진 순서대로 돌려준다`() {
+        assertThat(complements.targetsOf(Category("Tables")))
+            .containsExactly(Category("Chairs"), Category("Place Mats"))
+    }
+
+    @Test
+    fun `여러 상품을 한 번에 찾고 없는 번호는 빠진다`() {
+        val found = products.findAllByIds(listOf(ProductId("T1"), ProductId("C1"), ProductId("NOPE")))
+
+        assertThat(found.map { it.id.value }).containsExactlyInAnyOrder("T1", "C1")
+        assertThat(products.findAllByIds(emptyList())).isEmpty()
+    }
+
+    @Test
+    fun `적재를 다시 실행해도 결과가 같다`() {
+        seeder.run(DefaultApplicationArguments())
+
+        assertThat(jdbc.queryForObject("select count(*) from product", Int::class.java)).isEqualTo(3)
+        assertThat(jdbc.queryForObject("select count(*) from complement_category", Int::class.java)).isEqualTo(2)
+    }
+
+    @Test
+    fun `CSV에 없는 예전 상품은 다시 적재할 때 지운다`() {
+        jdbc.update(
+            """
+            insert into product (item_id, name, title, category, scope, review_count, recommendable,
+                                 styles, finishes, color_names, color_bases, materials)
+            values ('OLD', 'Old Chair', 'Old Chair', 'Chairs', 'dining_furniture', 99, true,
+                    '{}', '{}', '{}', '{}', '{}')
+            """.trimIndent()
+        )
+        assertThat(products.findById(ProductId("OLD"))).isNotNull()
+
+        seeder.run(DefaultApplicationArguments())
+
+        assertThat(products.findById(ProductId("OLD"))).isNull()
+        assertThat(jdbc.queryForObject("select count(*) from product", Int::class.java)).isEqualTo(3)
+    }
+
+    @Test
+    fun `검색어와 카테고리로 찾고 추천 가능한 상품을 먼저 돌려준다`() {
+        val chairs = products.searchByKeyword("chair", Category("Chairs"), 10)
+
+        assertThat(chairs.map { it.id }).containsExactly(ProductId("C1"), ProductId("C2"))
+        assertThat(products.searchByKeyword("oval", null, 10).single().imageUrl).isEqualTo("http://img/t1.jpg")
+        assertThat(products.searchByKeyword("100%_", null, 10)).isEmpty()
+    }
+
+    @Test
+    fun `기준 품목 목록을 돌려준다`() {
+        assertThat(complements.anchorCategories()).containsExactly(Category("Tables"))
+    }
+
+    companion object {
+        private val seedDir: Path = Files.createTempDirectory("catalog-seed").also { dir ->
+            Files.writeString(
+                dir.resolve("products.csv"),
+                """
+                item_id,name,title,category,scope,image_url,review_count,average_rating,rating_number,recommendable,styles,finishes,color_names,color_bases,materials,price_tier,brand,attributes
+                T1,Oval Table,"Oval Table, Cherry and Black",Tables,dining_furniture,http://img/t1.jpg,12,4.5,120,true,Traditional|Farmhouse,Dark Wood,Walnut|Black,Brown|Black,Wood,PREMIUM,East West,{}
+                C1,Slat Chair,"Slat Chair, Set of 2",Chairs,dining_furniture,,3,4.6,40,true,Traditional,Dark Wood,Black,Black,Wood,MID_RANGE,East West,{}
+                C2,Cheap Chair,Cheap Chair,Chairs,dining_furniture,,1,3.1,5,false,Modern,,White,White,Plastic,,,{}
+                """.trimIndent() + "\n",
+            )
+            Files.writeString(
+                dir.resolve("complements.csv"),
+                """
+                anchor_category,target_category,sort_order
+                Tables,Chairs,0
+                Tables,Place Mats,1
+                """.trimIndent() + "\n",
+            )
+        }
+
+        @JvmStatic
+        @DynamicPropertySource
+        fun properties(registry: DynamicPropertyRegistry) {
+            // Testcontainers JDBC URL: 테스트가 시작될 때 PostgreSQL 컨테이너를 자동으로 띄운다
+            registry.add("spring.datasource.url") { "jdbc:tc:postgresql:16-alpine:///interior" }
+            registry.add("interior.seed.dir") { seedDir.toString() }
+        }
+    }
+}

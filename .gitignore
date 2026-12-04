@@ -3,7 +3,8 @@ build/
 !gradle/wrapper/gradle-wrapper.jar
 .idea/
 *.iml
-out/
+# IntelliJ 빌드 결과 (최상위만. "out/"로 쓰면 port/out, adapter/out 소스까지 무시된다)
+/out/
 .kotlin/
 .DS_Store
 .env

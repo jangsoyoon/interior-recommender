@@ -1,0 +1,111 @@
+package com.swacademy.interior.recommendation.adapter.out.persistence
+
+import com.swacademy.interior.recommendation.application.port.out.ComplementCategoryRepository
+import com.swacademy.interior.recommendation.application.port.out.ProductRepository
+import com.swacademy.interior.recommendation.domain.Category
+import com.swacademy.interior.recommendation.domain.Color
+import com.swacademy.interior.recommendation.domain.PriceTier
+import com.swacademy.interior.recommendation.domain.Product
+import com.swacademy.interior.recommendation.domain.ProductAttributes
+import com.swacademy.interior.recommendation.domain.ProductId
+import org.springframework.jdbc.core.RowMapper
+import org.springframework.jdbc.core.simple.JdbcClient
+import java.sql.ResultSet
+
+@org.springframework.stereotype.Repository
+class JdbcProductRepository(
+    private val jdbc: JdbcClient,
+) : ProductRepository {
+
+    override fun findById(id: ProductId): Product? =
+        jdbc.sql("select * from product where item_id = :id")
+            .param("id", id.value)
+            .query(PRODUCT_MAPPER)
+            .optional()
+            .orElse(null)
+
+    /** 보드에 담은 상품처럼 추천 후보에서 빠진 상품도 보여 줘야 해서 recommendable 조건을 두지 않는다 */
+    override fun findAllByIds(ids: Collection<ProductId>): List<Product> {
+        if (ids.isEmpty()) return emptyList()
+        return jdbc.sql("select * from product where item_id in (:ids)")
+            .param("ids", ids.map { it.value })
+            .query(PRODUCT_MAPPER)
+            .list()
+    }
+
+    override fun findRecommendableByCategory(category: Category): List<Product> =
+        jdbc.sql("select * from product where category = :category and recommendable")
+            .param("category", category.name)
+            .query(PRODUCT_MAPPER)
+            .list()
+
+    /** 조건이 있을 때만 WHERE에 넣는다 (null 파라미터는 PostgreSQL이 타입을 못 정해 에러가 나기 때문) */
+    override fun searchByKeyword(keyword: String?, category: Category?, limit: Int): List<Product> {
+        val conditions = buildList {
+            if (category != null) add("category = :category")
+            if (keyword != null) add("name ilike :pattern")
+        }
+        val where = if (conditions.isEmpty()) "" else "where " + conditions.joinToString(" and ")
+        // 인기도 = Product.popularity() 와 같은 기준 (아마존 평점 수와 리뷰 수 중 큰 값)
+        var spec = jdbc.sql(
+            "select * from product $where " +
+                "order by recommendable desc, greatest(coalesce(rating_number, 0), review_count) desc limit :limit"
+        )
+            .param("limit", limit)
+        if (category != null) spec = spec.param("category", category.name)
+        if (keyword != null) spec = spec.param("pattern", "%${escapeLike(keyword)}%")
+        return spec.query(PRODUCT_MAPPER).list()
+    }
+
+    private fun escapeLike(text: String) = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+    companion object {
+        val PRODUCT_MAPPER = RowMapper { rs: ResultSet, _: Int ->
+            val colorNames = rs.textArray("color_names")
+            val colorBases = rs.textArray("color_bases")
+            Product(
+                id = ProductId(rs.getString("item_id")),
+                name = rs.getString("name"),
+                category = Category(rs.getString("category")),
+                attributes = ProductAttributes(
+                    styles = rs.textArray("styles").toSet(),
+                    finishes = rs.textArray("finishes").toSet(),
+                    colors = colorNames.zip(colorBases) { name, base -> Color(name, base) }.toSet(),
+                    materials = rs.textArray("materials").toSet(),
+                    priceTier = rs.getString("price_tier")?.let(PriceTier::valueOf),
+                    brand = rs.getString("brand"),
+                ),
+                reviewCount = rs.getInt("review_count"),
+                imageUrl = rs.getString("image_url"),
+                scope = rs.getString("scope"),
+                ratingCount = rs.getInt("rating_number"),  // NULL이면 0
+            )
+        }
+
+        private fun ResultSet.textArray(column: String): List<String> =
+            (getArray(column)?.array as? Array<*>)?.filterIsInstance<String>().orEmpty()
+    }
+}
+
+@org.springframework.stereotype.Repository
+class JdbcComplementCategoryRepository(
+    private val jdbc: JdbcClient,
+) : ComplementCategoryRepository {
+
+    override fun targetsOf(anchorCategory: Category): List<Category> =
+        jdbc.sql(
+            """
+            select target_category from complement_category
+            where anchor_category = :anchor
+            order by sort_order
+            """.trimIndent()
+        )
+            .param("anchor", anchorCategory.name)
+            .query { rs, _ -> Category(rs.getString("target_category")) }
+            .list()
+
+    override fun anchorCategories(): List<Category> =
+        jdbc.sql("select distinct anchor_category from complement_category order by anchor_category")
+            .query { rs, _ -> Category(rs.getString("anchor_category")) }
+            .list()
+}
