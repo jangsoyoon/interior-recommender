@@ -2,6 +2,8 @@ package com.swacademy.interior.recommendation.application
 
 import com.swacademy.interior.recommendation.application.fake.CHAIRS
 import com.swacademy.interior.recommendation.application.fake.FakeImageSimilarityPort
+import com.swacademy.interior.recommendation.application.fake.FakeMemberLikesPort
+import com.swacademy.interior.recommendation.application.fake.FakePersonalTastePort
 import com.swacademy.interior.recommendation.application.fake.FakeProductRepository
 import com.swacademy.interior.recommendation.application.fake.FakeRoomContextPort
 import com.swacademy.interior.recommendation.application.fake.TABLES
@@ -12,6 +14,7 @@ import com.swacademy.interior.recommendation.application.fake.white
 import com.swacademy.interior.recommendation.application.port.`in`.RecommendForRoomCommand
 import com.swacademy.interior.recommendation.application.port.`in`.RecommendForRoomUseCase
 import com.swacademy.interior.recommendation.application.service.RecommendForRoomService
+import com.swacademy.interior.recommendation.domain.Category
 import com.swacademy.interior.recommendation.domain.RecommendationException
 import com.swacademy.interior.recommendation.domain.RoomContext
 import com.swacademy.interior.recommendation.domain.WeightedCompatibilityScoring
@@ -25,8 +28,28 @@ class RecommendForRoomUseCaseTest {
     private val products = FakeProductRepository()
     private val rooms = FakeRoomContextPort()
     private val images = FakeImageSimilarityPort()
+    private val likes = FakeMemberLikesPort()
+    private val taste = FakePersonalTastePort()
     private val useCase: RecommendForRoomUseCase =
-        RecommendForRoomService(products, rooms, images, WeightedCompatibilityScoring.default())
+        RecommendForRoomService(products, rooms, images, WeightedCompatibilityScoring.default(), likes, taste)
+
+    @Test
+    fun `저장한 상품이 있는 회원에게는 공간 점수가 같은 식탁 중 취향에 맞는 것이 앞선다`() {
+        val popular = product("T1", TABLES, styles = setOf("Farmhouse"), reviewCount = 100)
+        val liked = product("T2", TABLES, styles = setOf("Farmhouse"), reviewCount = 90)
+        products.save(popular, liked)
+        rooms.completed("room-1", RoomContext(styles = setOf("Farmhouse")))
+        val saved = product("P1", Category("Dinnerware"))
+        taste.load("spike-v3", mapOf(saved to 1.0, popular to 0.0, liked to 1.0))
+        likes.liked("member-1", saved)
+
+        val anonymous = useCase.recommend(RecommendForRoomCommand("room-1", TABLES))
+        val member = useCase.recommend(RecommendForRoomCommand("room-1", TABLES, memberId = "member-1"))
+
+        assertThat(anonymous.items.map { it.product.id }).containsExactly(popular.id, liked.id)
+        assertThat(member.items.map { it.product.id }).containsExactly(liked.id, popular.id)
+        assertThat(member.modelVersion).endsWith("+taste-spike-v3")
+    }
 
     @Test
     fun `공간 스타일과 색에 맞는 식탁이 앞선다`() {

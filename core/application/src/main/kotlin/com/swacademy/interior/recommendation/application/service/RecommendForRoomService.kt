@@ -4,6 +4,8 @@ import com.swacademy.interior.recommendation.application.port.`in`.RecommendForR
 import com.swacademy.interior.recommendation.application.port.`in`.RecommendForRoomUseCase
 import com.swacademy.interior.recommendation.application.port.`in`.RoomRecommendation
 import com.swacademy.interior.recommendation.application.port.out.ImageSimilarityPort
+import com.swacademy.interior.recommendation.application.port.out.MemberLikesPort
+import com.swacademy.interior.recommendation.application.port.out.PersonalTastePort
 import com.swacademy.interior.recommendation.application.port.out.ProductRepository
 import com.swacademy.interior.recommendation.application.port.out.RoomContextPort
 import com.swacademy.interior.recommendation.domain.RankingPolicy
@@ -20,7 +22,11 @@ class RecommendForRoomService(
     private val roomContextPort: RoomContextPort,
     private val imageSimilarityPort: ImageSimilarityPort,
     private val scoringStrategy: ScoringStrategy,
+    memberLikes: MemberLikesPort,
+    personalTaste: PersonalTastePort,
 ) : RecommendForRoomUseCase {
+
+    private val tasteReorder = TasteReorder(memberLikes, personalTaste)
 
     override fun recommend(command: RecommendForRoomCommand): RoomRecommendation {
         val room = roomContextPort.findCompleted(command.analysisId)
@@ -35,14 +41,16 @@ class RecommendForRoomService(
             ?.let(RankingPolicy::normalizeImageSimilarity)
             .orEmpty()
 
+        val taste = tasteReorder.forMember(command.memberId)
         val ranked = candidates
             .map { it to scoringStrategy.scoreForRoom(it, room, roomImage[it.id] ?: 0.0) }
             .sortedWith(RankingPolicy.byCompatibility)
+            .let(taste::apply)
 
         val row = RankingPolicy.composeRow(ranked, command.limit, hiddenGems, score = { it.second.total() }) { it.first }
         val badges = RankingPolicy.hiddenGemBadges(row.map { it.first }, hiddenGems)
         val items = row.map { (product, breakdown) -> RecommendedItem(product, breakdown, product.id in badges) }
 
-        return RoomRecommendation(command.analysisId, command.category, items, scoringStrategy.version)
+        return RoomRecommendation(command.analysisId, command.category, items, taste.versionOf(scoringStrategy.version))
     }
 }

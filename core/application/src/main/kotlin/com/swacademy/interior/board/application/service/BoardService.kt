@@ -78,5 +78,14 @@ class BoardService(
         return BoardView(board, order.mapNotNull { byId[it] }, editable = board.isOwnedBy(viewerId), photos = board.photos())
     }
 
+    @Transactional(readOnly = true)
+    override fun recentlySaved(memberId: String, limit: Int): List<String> =
+        boards.findByOwnerIdOrderByCreatedAtDesc(memberId)
+            .flatMap { it.pins() }
+            .sortedByDescending { it.pinnedAt }
+            .map { it.itemId }
+            .distinct()
+            .take(limit)
+
     private fun ownBoard(memberId: String, boardId: String): Board = boards.ownBoard(memberId, boardId)
 }

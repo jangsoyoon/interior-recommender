@@ -110,6 +110,21 @@ class BoardUseCaseTest {
     }
 
     @Test
+    fun `내 모든 보드에 저장한 상품을 중복 없이 모으고 남의 저장은 섞이지 않는다`() {
+        val dining = myBoard("다이닝")
+        val bedroom = myBoard("침실")
+        pins.pin(PinCommand(me, dining.id, "C1"))
+        pins.pin(PinCommand(me, dining.id, "C2"))
+        pins.pin(PinCommand(me, bedroom.id, "C1"))
+        val others = manage.create(CreateBoardCommand(other, BoardKind.HOME, "남의 보드"))
+        pins.pin(PinCommand(other, others.id, "C3"))
+
+        assertThat(view.recentlySaved(me, 10)).containsExactlyInAnyOrder("C1", "C2")
+        assertThat(view.recentlySaved(me, 1)).hasSize(1)
+        assertThat(view.recentlySaved("nobody", 10)).isEmpty()
+    }
+
+    @Test
     fun `빼면 보드에서 사라지고 삭제하면 보드가 없어진다`() {
         val board = myBoard()
         pins.pin(PinCommand(me, board.id, "C1"))

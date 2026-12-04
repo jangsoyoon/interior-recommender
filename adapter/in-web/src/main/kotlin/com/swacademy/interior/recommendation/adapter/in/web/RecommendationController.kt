@@ -1,5 +1,6 @@
 package com.swacademy.interior.recommendation.adapter.`in`.web
 
+import com.swacademy.interior.member.adapter.`in`.web.MemberPrincipal
 import com.swacademy.interior.recommendation.application.port.`in`.RecommendCommand
 import com.swacademy.interior.recommendation.application.port.`in`.RecommendCompatibleItemsUseCase
 import com.swacademy.interior.recommendation.application.port.`in`.RecommendForRoomCommand
@@ -11,6 +12,7 @@ import com.swacademy.interior.recommendation.application.port.`in`.SuggestBeddin
 import com.swacademy.interior.recommendation.domain.Category
 import com.swacademy.interior.recommendation.domain.ProductId
 import jakarta.validation.Valid
+import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
@@ -26,21 +28,25 @@ class RecommendationController(
     private val recommendForRoom: RecommendForRoomUseCase,
     private val suggestBeddingColors: SuggestBeddingColorsUseCase,
 ) {
-    /** 기준 상품(+ 선택: 공간)에 어울리는 상품을 품목별로 */
+    /** 기준 상품(+ 선택: 공간)에 어울리는 상품을 품목별로. 로그인했으면 저장한 상품으로 취향을 반영 */
     @PostMapping("/recommendations")
-    fun recommend(@Valid @RequestBody request: RecommendRequest): RecommendationResponse =
+    fun recommend(
+        @AuthenticationPrincipal me: MemberPrincipal?,
+        @Valid @RequestBody request: RecommendRequest,
+    ): RecommendationResponse =
         recommendCompatibleItems
-            .recommend(RecommendCommand(ProductId(request.anchorItemId), request.topN, request.analysisId))
+            .recommend(RecommendCommand(ProductId(request.anchorItemId), request.topN, request.analysisId, me?.memberId))
             .toResponse()
 
     /** 사진으로 시작: 분석된 공간에 어울리는 상품을 한 품목 안에서 (예: 이 방에 어울리는 식탁) */
     @GetMapping("/room-analyses/{analysisId}/recommendations")
     fun recommendForRoom(
+        @AuthenticationPrincipal me: MemberPrincipal?,
         @PathVariable analysisId: String,
         @RequestParam(defaultValue = "Tables") category: String,
         @RequestParam(defaultValue = "12") limit: Int,
     ): RoomRecommendationResponse =
-        recommendForRoom.recommend(RecommendForRoomCommand(analysisId, Category(category), limit)).toResponse()
+        recommendForRoom.recommend(RecommendForRoomCommand(analysisId, Category(category), limit, me?.memberId)).toResponse()
 
     /**
      * 사진으로 시작: 이 공간에 어울리는 이불 색 (톤 맞춤 / 부드러운 대비 / 포인트) 과 색마다 그 색의 침구.

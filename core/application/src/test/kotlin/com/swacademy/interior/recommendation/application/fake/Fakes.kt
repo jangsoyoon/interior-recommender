@@ -3,9 +3,11 @@ package com.swacademy.interior.recommendation.application.fake
 import com.swacademy.interior.recommendation.application.port.out.ComplementCategoryRepository
 import com.swacademy.interior.recommendation.application.port.out.ImageSimilarityPort
 import com.swacademy.interior.recommendation.application.port.out.InteractionEventRepository
-import com.swacademy.interior.recommendation.application.port.out.LearnedSimilarityPort
+import com.swacademy.interior.recommendation.application.port.out.MemberLikesPort
+import com.swacademy.interior.recommendation.application.port.out.PersonalTastePort
 import com.swacademy.interior.recommendation.application.port.out.ProductRepository
 import com.swacademy.interior.recommendation.application.port.out.RoomContextPort
+import com.swacademy.interior.recommendation.application.port.out.TasteScores
 import com.swacademy.interior.recommendation.domain.Category
 import com.swacademy.interior.recommendation.domain.InteractionEvent
 import com.swacademy.interior.recommendation.domain.Product
@@ -75,24 +77,41 @@ class FakeImageSimilarityPort : ImageSimilarityPort {
         candidateIds.mapNotNull { id -> vectorSims[id]?.let { id to it } }.toMap()
 }
 
-/** 학습 모델 파일. load() 전에는 꺼진 상태 (파일 없음). calls 로 실제 계산 여부를 확인한다 */
-class FakeLearnedSimilarityPort : LearnedSimilarityPort {
+/**
+ * 취향 모델 파일. load() 전에는 꺼진 상태 (파일 없음).
+ * 실제 모델처럼 "저장한 상품 중 벡터가 있는 게 없으면 빈 결과". 점수는 후보마다 미리 정해 둔다
+ */
+class FakePersonalTastePort : PersonalTastePort {
     private var version: String? = null
-    private var sims: Map<Pair<ProductId, ProductId>, Double> = emptyMap()
-    var calls = 0
+    private var scores: Map<ProductId, Double> = emptyMap()
+    var lastCandidates: List<ProductId> = emptyList()
         private set
 
-    fun load(version: String, sims: Map<Pair<Product, Product>, Double>) {
+    fun load(version: String, scores: Map<Product, Double>) {
         this.version = version
-        this.sims = sims.mapKeys { (pair, _) -> pair.first.id to pair.second.id }
+        this.scores = scores.mapKeys { it.key.id }
     }
 
-    override fun modelVersion(): String? = version
+    override fun isEnabled(): Boolean = version != null
 
-    override fun similarities(anchorId: ProductId, candidateIds: List<ProductId>): Map<ProductId, Double> {
-        calls++
-        return candidateIds.mapNotNull { id -> sims[anchorId to id]?.let { id to it } }.toMap()
+    override fun tasteScores(likedIds: List<ProductId>, candidateIds: List<ProductId>): TasteScores {
+        lastCandidates = candidateIds
+        val v = version ?: return TasteScores.NONE
+        if (likedIds.none { it in scores }) return TasteScores.NONE
+        val found = candidateIds.mapNotNull { id -> scores[id]?.let { id to it } }.toMap()
+        return if (found.isEmpty()) TasteScores.NONE else TasteScores(found, setOf(v))
     }
+}
+
+/** 회원별 저장한 상품 (최근 순) */
+class FakeMemberLikesPort : MemberLikesPort {
+    private val likes = mutableMapOf<String, List<ProductId>>()
+
+    fun liked(memberId: String, vararg products: Product) {
+        likes[memberId] = products.map { it.id }
+    }
+
+    override fun recentlyLiked(memberId: String, limit: Int): List<ProductId> = likes[memberId].orEmpty().take(limit)
 }
 
 /** 분석 번호 → 공간 속성. 등록만 하고 완료 안 한 분석은 null */

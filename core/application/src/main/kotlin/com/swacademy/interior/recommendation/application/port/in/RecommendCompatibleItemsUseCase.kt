@@ -12,6 +12,8 @@ data class RecommendCommand(
     val anchorId: ProductId,
     val topN: Int = 5,
     val analysisId: String? = null,
+    /** 로그인한 회원이면 저장한 상품으로 취향을 반영한다 */
+    val memberId: String? = null,
 ) {
     init {
         require(topN in 1..50) { "topN은 1~50 사이여야 합니다" }

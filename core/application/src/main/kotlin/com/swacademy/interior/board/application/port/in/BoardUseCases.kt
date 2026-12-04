@@ -74,6 +74,9 @@ interface ViewBoardUseCase {
 
     /** @param viewerId 로그인하지 않았으면 null */
     fun board(boardId: String, viewerId: String?): BoardView
+
+    /** 내 모든 보드에 저장한 상품 번호, 최근에 저장한 순 (같은 상품은 한 번만). 추천의 취향 반영에 쓴다 */
+    fun recentlySaved(memberId: String, limit: Int): List<String>
 }
 
 /** 보드와 담은 상품 (담은 순서대로). 카탈로그에서 사라진 상품은 빠진다 */

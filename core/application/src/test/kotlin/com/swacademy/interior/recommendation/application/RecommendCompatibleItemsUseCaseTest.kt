@@ -3,7 +3,8 @@ package com.swacademy.interior.recommendation.application
 import com.swacademy.interior.recommendation.application.fake.CHAIRS
 import com.swacademy.interior.recommendation.application.fake.FakeComplementCategoryRepository
 import com.swacademy.interior.recommendation.application.fake.FakeImageSimilarityPort
-import com.swacademy.interior.recommendation.application.fake.FakeLearnedSimilarityPort
+import com.swacademy.interior.recommendation.application.fake.FakeMemberLikesPort
+import com.swacademy.interior.recommendation.application.fake.FakePersonalTastePort
 import com.swacademy.interior.recommendation.application.fake.FakeProductRepository
 import com.swacademy.interior.recommendation.application.fake.FakeRoomContextPort
 import com.swacademy.interior.recommendation.application.fake.TABLES
@@ -15,7 +16,8 @@ import com.swacademy.interior.recommendation.application.port.`in`.RecommendComm
 import com.swacademy.interior.recommendation.application.port.`in`.RecommendCompatibleItemsUseCase
 import com.swacademy.interior.recommendation.application.service.RecommendCompatibleItemsService
 import com.swacademy.interior.recommendation.domain.Category
-import com.swacademy.interior.recommendation.domain.CompatibilityWeights
+import com.swacademy.interior.recommendation.domain.PersonalRanking
+import com.swacademy.interior.recommendation.domain.Product
 import com.swacademy.interior.recommendation.domain.ProductId
 import com.swacademy.interior.recommendation.domain.RecommendationException
 import com.swacademy.interior.recommendation.domain.RoomContext
@@ -31,52 +33,75 @@ class RecommendCompatibleItemsUseCaseTest {
     private val complements = FakeComplementCategoryRepository(mapOf(TABLES to listOf(CHAIRS)))
     private val images = FakeImageSimilarityPort()
     private val rooms = FakeRoomContextPort()
-    private val learned = FakeLearnedSimilarityPort()
+    private val likes = FakeMemberLikesPort()
+    private val taste = FakePersonalTastePort()
 
     private val useCase: RecommendCompatibleItemsUseCase =
-        RecommendCompatibleItemsService(products, complements, images, rooms, learned, WeightedCompatibilityScoring.default())
+        RecommendCompatibleItemsService(products, complements, images, rooms, WeightedCompatibilityScoring.default(), likes, taste)
 
-    /** 학습 모델 가중치를 켜 둔 추천 (평가 전이라 기본은 0) */
-    private fun useCaseWithLearned(weight: Double): RecommendCompatibleItemsUseCase =
-        RecommendCompatibleItemsService(products, complements, images, rooms, learned,
-            WeightedCompatibilityScoring(CompatibilityWeights(learned = weight)))
+    private val member = "member-1"
 
-    @Test
-    fun `학습 모델 가중치가 켜져 있고 파일이 있으면 모델이 가깝다고 본 의자가 앞선다`() {
-        val table = product("T1", TABLES)
-        val near = product("C1", CHAIRS)
-        val far = product("C2", CHAIRS)
-        products.save(table, near, far)
-        learned.load("spike-test", mapOf((table to near) to 0.9, (table to far) to 0.1))
-
-        val result = useCaseWithLearned(6.0).recommend(RecommendCommand(table.id))
-
-        assertThat(result.itemsOf(CHAIRS).first().product.id).isEqualTo(near.id)
-        assertThat(result.itemsOf(CHAIRS).first().breakdown.reasons()).contains("함께 고른 패턴 1.00")
-        assertThat(result.modelVersion).endsWith("+spike-test")
+    /** 규칙 점수가 같은 의자 둘 + 회원이 저장한 접시. 취향 모델은 두 번째 의자를 더 좋아한다고 본다 */
+    private fun twoEqualChairs(): Triple<Product, Product, Product> {
+        val table = product("T1", TABLES, colors = setOf(brown))
+        val first = product("C1", CHAIRS, colors = setOf(brown), reviewCount = 100)
+        val liked = product("C2", CHAIRS, colors = setOf(brown), reviewCount = 90)
+        products.save(table, first, liked)
+        images.sameSimilarityFor(table, first, liked)
+        val saved = product("P1", Category("Dinnerware"))
+        taste.load("spike-v3", mapOf(saved to 1.0, first to 0.1, liked to 0.9))
+        return Triple(table, first, liked)
     }
 
     @Test
-    fun `가중치가 0이면 파일이 있어도 학습 모델은 추천에 영향이 없다`() {
-        val table = product("T1", TABLES)
-        products.save(table, product("C1", CHAIRS))
-        learned.load("spike-test", emptyMap())
+    fun `로그인한 회원이 저장한 상품이 있으면 취향에 맞는 의자가 앞선다`() {
+        val (table, first, liked) = twoEqualChairs()
+        likes.liked(member, product("P1", Category("Dinnerware")))
 
-        val result = useCase.recommend(RecommendCommand(table.id))
+        val result = useCase.recommend(RecommendCommand(table.id, memberId = member))
 
-        assertThat(result.modelVersion).isEqualTo(WeightedCompatibilityScoring.default().version)
-        assertThat(learned.calls).isZero()
+        assertThat(result.itemsOf(CHAIRS).map { it.product.id }).containsExactly(liked.id, first.id)
+        assertThat(result.itemsOf(CHAIRS).first().breakdown.reasons()).contains(PersonalRanking.NOTE)
+        assertThat(result.modelVersion).isEqualTo("${WeightedCompatibilityScoring.default().version}+taste-spike-v3")
     }
 
     @Test
-    fun `파일이 없으면 가중치가 켜져 있어도 지금처럼 추천한다`() {
+    fun `로그인하지 않았거나 저장한 상품이 없으면 규칙 순서 그대로다`() {
+        val (table, first, liked) = twoEqualChairs()
+
+        val anonymous = useCase.recommend(RecommendCommand(table.id))
+        val noSaves = useCase.recommend(RecommendCommand(table.id, memberId = member))
+
+        listOf(anonymous, noSaves).forEach {
+            assertThat(it.itemsOf(CHAIRS).map { item -> item.product.id }).containsExactly(first.id, liked.id)
+            assertThat(it.modelVersion).isEqualTo(WeightedCompatibilityScoring.default().version)
+        }
+    }
+
+    @Test
+    fun `모델 파일이 없으면 저장한 상품이 있어도 지금처럼 추천한다`() {
         val table = product("T1", TABLES)
         products.save(table, product("C1", CHAIRS))
+        likes.liked(member, product("P1", Category("Dinnerware")))
 
-        val result = useCaseWithLearned(6.0).recommend(RecommendCommand(table.id))
+        val result = useCase.recommend(RecommendCommand(table.id, memberId = member))
 
         assertThat(result.itemsOf(CHAIRS)).hasSize(1)
         assertThat(result.modelVersion).doesNotContain("+")
+    }
+
+    @Test
+    fun `취향은 규칙 점수 상위 30개 안에서만 본다`() {
+        val table = product("T1", TABLES)
+        val chairs = (1..40).map { product("C$it", CHAIRS) }
+        products.save(table, *chairs.toTypedArray())
+        val saved = product("P1", Category("Dinnerware"))
+        taste.load("spike-v3", chairs.associateWith { 1.0 } + (saved to 1.0))
+        likes.liked(member, saved)
+
+        useCase.recommend(RecommendCommand(table.id, memberId = member))
+
+        assertThat(taste.lastCandidates).hasSize(PersonalRanking.WINDOW)
     }
 
     @Test
