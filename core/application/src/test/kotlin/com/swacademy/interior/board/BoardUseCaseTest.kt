@@ -151,6 +151,9 @@ private class FakeBoardRepository : BoardRepository {
     override fun findByVisibilityOrderByCreatedAtDesc(visibility: Visibility, limit: Limit): List<Board> =
         store.values.filter { it.visibility == visibility }.reversed().take(limit.max())
 
+    override fun findByOwnerIdInAndVisibilityOrderByCreatedAtDesc(ownerIds: Collection<String>, visibility: Visibility, limit: Limit): List<Board> =
+        store.values.filter { it.ownerId in ownerIds && it.visibility == visibility }.reversed().take(limit.max())
+
     override fun delete(board: Board) {
         store.remove(board.id)
     }

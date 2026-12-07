@@ -10,6 +10,7 @@ import com.swacademy.interior.board.domain.HomeLook
 import com.swacademy.interior.board.domain.LookDifference
 import com.swacademy.interior.board.domain.SpaceType
 import com.swacademy.interior.member.adapter.`in`.web.MemberPrincipal
+import com.swacademy.interior.member.application.port.`in`.FollowUseCase
 import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.RequestMapping
@@ -24,6 +25,7 @@ import org.springframework.web.bind.annotation.RestController
 @RequestMapping("/api/v1/homes")
 class HomeFeedController(
     private val browse: BrowseHomesUseCase,
+    private val follows: FollowUseCase,
 ) {
     @GetMapping
     fun feed(
@@ -31,8 +33,11 @@ class HomeFeedController(
         @RequestParam analysisId: String,
         @RequestParam(defaultValue = "similar") mode: String,
         @RequestParam(defaultValue = "20") limit: Int,
-    ): HomeFeedResponse =
-        browse.feed(HomeFeedCommand(analysisId, modeOf(mode), viewer?.memberId, limit)).toResponse()
+    ): HomeFeedResponse {
+        val feed = browse.feed(HomeFeedCommand(analysisId, modeOf(mode), viewer?.memberId, limit))
+        val following = viewer?.let { v -> follows.following(v.memberId).map { it.id }.toSet() }.orEmpty()
+        return feed.toResponse(following)
+    }
 
     private fun modeOf(value: String): HomeFeedMode = when (value.lowercase()) {
         "similar" -> HomeFeedMode.SIMILAR
@@ -62,6 +67,7 @@ data class LookResponse(
 data class HomeResponse(
     val boardId: String,
     val title: String,
+    val owner: BoardOwnerResponse,
     val kind: BoardKind,
     val photoUrl: String?,
     val look: LookResponse,
@@ -73,9 +79,10 @@ data class HomeResponse(
 
 private fun HomeLook.toResponse() = LookResponse(space, styles, palette)
 
-private fun HomeCard.toResponse() = HomeResponse(
+private fun HomeCard.toResponse(following: Set<String>) = HomeResponse(
     boardId = board.id,
     title = board.title,
+    owner = BoardOwnerResponse(board.ownerId, ownerNickname, board.ownerId in following),
     kind = board.kind,
     photoUrl = photoAnalysisId?.let { "/api/v1/boards/${board.id}/photos/$it" },
     look = look.toResponse(),
@@ -85,9 +92,9 @@ private fun HomeCard.toResponse() = HomeResponse(
     similarity = comparison.similarity,
 )
 
-private fun HomeFeed.toResponse() = HomeFeedResponse(
+private fun HomeFeed.toResponse(following: Set<String>) = HomeFeedResponse(
     modelVersion = modelVersion,
     mode = mode.name.lowercase().replace('_', '-'),
     mine = mine.toResponse(),
-    homes = homes.map { it.toResponse() },
+    homes = homes.map { it.toResponse(following) },
 )

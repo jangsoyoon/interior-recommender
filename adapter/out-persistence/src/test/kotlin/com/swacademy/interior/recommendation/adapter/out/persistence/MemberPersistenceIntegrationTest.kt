@@ -1,9 +1,11 @@
 package com.swacademy.interior.recommendation.adapter.out.persistence
 
 import com.swacademy.interior.member.application.port.out.AnonymousLinkRepository
+import com.swacademy.interior.member.application.port.out.FollowRepository
 import com.swacademy.interior.member.application.port.out.MemberRepository
 import com.swacademy.interior.member.domain.AnonymousLink
 import com.swacademy.interior.member.domain.AuthProvider
+import com.swacademy.interior.member.domain.Follow
 import com.swacademy.interior.member.domain.Member
 import com.swacademy.interior.member.domain.MemberStatus
 import org.assertj.core.api.Assertions.assertThat
@@ -15,6 +17,7 @@ import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 import org.springframework.transaction.support.TransactionTemplate
+import java.time.Instant
 import java.util.UUID
 
 /** 회원 매핑(enum, 유일 제약)과 Spring Data 저장소를 실제 PostgreSQL에서 확인한다. */
@@ -23,6 +26,7 @@ class MemberPersistenceIntegrationTest {
 
     @Autowired lateinit var members: MemberRepository
     @Autowired lateinit var links: AnonymousLinkRepository
+    @Autowired lateinit var follows: FollowRepository
     @Autowired lateinit var tx: TransactionTemplate
 
     private fun subject() = UUID.randomUUID().toString()
@@ -69,6 +73,23 @@ class MemberPersistenceIntegrationTest {
         links.save(AnonymousLink.link(anonymousId, member.id))
 
         assertThat(links.findById(anonymousId)!!.belongsTo(member.id)).isTrue()
+    }
+
+    @Test
+    fun `팔로우는 최근 순으로 읽히고, 같은 쌍은 두 번 저장되지 않는다`() {
+        fun join(name: String) = members.save(Member.join(AuthProvider.DEV, "dev:${UUID.randomUUID()}", name)).id
+        val me = join("나")
+        val wood = join("나무결집")
+        val sage = join("세이지룸")
+        val base = Instant.parse("2026-12-07T00:00:00Z")
+        follows.save(Follow.of(me, wood, base))
+        follows.save(Follow.of(me, sage, base.plusSeconds(10)))
+
+        assertThat(follows.findByFollowerIdOrderByFollowedAtDesc(me).map { it.followeeId }).containsExactly(sage, wood)
+        assertThat(follows.findByFollowerIdAndFolloweeId(me, wood)).isNotNull()
+        assertThat(follows.countByFolloweeId(wood)).isEqualTo(1)
+        assertThat(members.findAllByIdIn(listOf(me, wood, "nope")).map { it.id }).containsExactlyInAnyOrder(me, wood)
+        assertThatThrownBy { follows.save(Follow.of(me, wood)) }.isInstanceOf(DataIntegrityViolationException::class.java)
     }
 
     companion object {

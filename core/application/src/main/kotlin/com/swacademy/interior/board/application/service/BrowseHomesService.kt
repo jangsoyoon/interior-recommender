@@ -8,6 +8,7 @@ import com.swacademy.interior.board.application.port.`in`.HomeCard
 import com.swacademy.interior.board.application.port.`in`.HomeFeed
 import com.swacademy.interior.board.application.port.`in`.HomeFeedCommand
 import com.swacademy.interior.board.application.port.out.BoardRepository
+import com.swacademy.interior.member.application.port.`in`.MemberDirectoryUseCase
 import com.swacademy.interior.board.domain.Board
 import com.swacademy.interior.board.domain.BoardException
 import com.swacademy.interior.board.domain.BoardKind
@@ -23,6 +24,7 @@ import org.springframework.transaction.annotation.Transactional
 class BrowseHomesService(
     private val boards: BoardRepository,
     private val analyses: GetRoomAnalysisUseCase,
+    private val members: MemberDirectoryUseCase,
 ) : BrowseHomesUseCase {
 
     /** 최근 공개 보드 → 보드마다 대표 공간 분석 → 내 공간과 비교 → 모드에 맞게 고르기 */
@@ -30,12 +32,16 @@ class BrowseHomesService(
         val mine = lookOf(analyses.get(command.analysisId))
             ?: throw BoardException.PhotoNotAnalyzed(command.analysisId)
 
-        val candidates = boards.findByVisibilityOrderByCreatedAtDesc(Visibility.PUBLIC, Limit.of(CANDIDATE_LIMIT))
+        val publicBoards = boards.findByVisibilityOrderByCreatedAtDesc(Visibility.PUBLIC, Limit.of(CANDIDATE_LIMIT))
             .filterNot { it.isOwnedBy(command.viewerId) }
+        // 탈퇴한 회원의 보드는 보여 주지 않는다 (닉네임이 없는 주인)
+        val nicknames = members.activeNicknames(publicBoards.map { it.ownerId })
+        val candidates = publicBoards
+            .filter { it.ownerId in nicknames }
             .mapNotNull { board -> candidateOf(board, command.analysisId) }
 
         val homes = HomeMatching.pick(mine, candidates, { it.look }, command.mode, command.limit)
-            .map { (c, comparison) -> HomeCard(c.board, c.look, comparison, c.photoAnalysisId) }
+            .map { (c, comparison) -> HomeCard(c.board, nicknames.getValue(c.board.ownerId), c.look, comparison, c.photoAnalysisId) }
 
         return HomeFeed(mine, command.mode, homes, "$VERSION-${command.mode.name.lowercase()}")
     }

@@ -15,6 +15,8 @@ import com.swacademy.interior.board.application.port.`in`.ViewBoardUseCase
 import com.swacademy.interior.board.domain.BoardKind
 import com.swacademy.interior.board.domain.Visibility
 import com.swacademy.interior.member.adapter.`in`.web.MemberPrincipal
+import com.swacademy.interior.member.application.port.`in`.FollowUseCase
+import com.swacademy.interior.member.application.port.`in`.MemberDirectoryUseCase
 import com.swacademy.interior.recommendation.adapter.`in`.web.ProductSummaryResponse
 import com.swacademy.interior.recommendation.adapter.`in`.web.RecommendationResponse
 import com.swacademy.interior.recommendation.adapter.`in`.web.toResponse as toItemResponse
@@ -133,6 +135,8 @@ class BoardController(
     private val view: ViewBoardUseCase,
     private val photos: InspirationPhotoUseCase,
     private val findSimilar: FindSimilarProductsUseCase,
+    private val members: MemberDirectoryUseCase,
+    private val follows: FollowUseCase,
 ) {
     /**
      * 추구미 사진 속 가구 하나와 비슷한 상품 (+ 버튼). index 는 분석 결과 furniture 의 순서.
@@ -165,8 +169,17 @@ class BoardController(
     }
 
     @GetMapping("/{boardId}")
-    fun board(@AuthenticationPrincipal viewer: MemberPrincipal?, @PathVariable boardId: String): BoardResponse =
-        view.board(boardId, viewer?.memberId).toResponse()
+    fun board(@AuthenticationPrincipal viewer: MemberPrincipal?, @PathVariable boardId: String): BoardResponse {
+        val board = view.board(boardId, viewer?.memberId)
+        // 남의 보드면 주인 닉네임과 팔로우 여부를 붙인다 (탈퇴한 회원이면 붙이지 않음)
+        val owner = if (board.editable) null else {
+            val ownerId = board.board.ownerId
+            members.activeNicknames(listOf(ownerId))[ownerId]?.let {
+                BoardOwnerResponse(ownerId, it, follows.isFollowing(viewer?.memberId, ownerId))
+            }
+        }
+        return board.toResponse(owner)
+    }
 
     /**
      * 추구미 사진 파일. 보드를 볼 수 있는 사람에게만, 그 보드에 붙은 사진만 내준다.
@@ -219,6 +232,15 @@ data class BoardResponse(
     val items: List<ProductSummaryResponse>,
     /** 추구미 사진 (올린 순서대로). 우리 집 보드는 빈 목록 */
     val photos: List<BoardPhotoResponse>,
+    /** 보드 주인 (팔로우 버튼용). 남의 보드를 볼 때만 채운다 */
+    val owner: BoardOwnerResponse? = null,
+)
+
+/** @param following 보는 사람이 이 주인을 팔로우 중인지 (로그인하지 않았으면 false) */
+data class BoardOwnerResponse(
+    val memberId: String,
+    val nickname: String,
+    val following: Boolean,
 )
 
 data class SimilarProductsResponse(
@@ -248,7 +270,7 @@ data class BoardSummaryResponse(
     val createdAt: Instant,
 )
 
-fun BoardView.toResponse() = BoardResponse(
+fun BoardView.toResponse(owner: BoardOwnerResponse? = null) = BoardResponse(
     boardId = board.id,
     kind = board.kind,
     title = board.title,
@@ -257,6 +279,7 @@ fun BoardView.toResponse() = BoardResponse(
     createdAt = board.createdAt,
     items = products.map { it.toSummary() },
     photos = photos.map { BoardPhotoResponse(it.analysisId, photoUrl(board.id, it.analysisId), it.addedAt) },
+    owner = owner,
 )
 
 private fun photoUrl(boardId: String, analysisId: String) = "/api/v1/boards/$boardId/photos/$analysisId"

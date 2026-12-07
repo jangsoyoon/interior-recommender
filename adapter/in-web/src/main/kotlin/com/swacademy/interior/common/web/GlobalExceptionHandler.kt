@@ -37,6 +37,7 @@ class GlobalExceptionHandler {
     fun handleMember(e: MemberException): ProblemDetail = when (e) {
         is MemberException.NotFound -> problem(ErrorCode.MEMBER_NOT_FOUND, e.message)
         is MemberException.Withdrawn -> problem(ErrorCode.MEMBER_WITHDRAWN, e.message)
+        is MemberException.CannotFollowSelf -> problem(ErrorCode.MEMBER_CANNOT_FOLLOW_SELF, e.message)
     }
 
     @ExceptionHandler(BoardException::class)

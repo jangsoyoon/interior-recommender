@@ -19,6 +19,13 @@ spring:
     open-in-view: false
   flyway:
     enabled: true             # adapter/out-persistence 의 db/migration 으로 테이블 생성
+  # 로그인 세션을 Redis에 둔다 (서버를 다시 켜거나 여러 대로 띄워도 로그인 유지). Redis는 분석 작업 큐로 이미 쓴다
+  # 세션에는 회원 번호와 로그인 중인 OAuth 요청만 들어간다. 회원 정보 자체는 PostgreSQL member 테이블
+  session:
+    timeout: 14d
+    data:
+      redis:
+        namespace: interior:session
   data:
     redis:
       host: ${REDIS_HOST:localhost}

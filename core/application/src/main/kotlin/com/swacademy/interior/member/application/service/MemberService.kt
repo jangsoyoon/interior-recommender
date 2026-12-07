@@ -2,6 +2,7 @@ package com.swacademy.interior.member.application.service
 
 import com.swacademy.interior.member.application.port.`in`.LinkAnonymousHistoryUseCase
 import com.swacademy.interior.member.application.port.`in`.ManageMemberUseCase
+import com.swacademy.interior.member.application.port.`in`.MemberDirectoryUseCase
 import com.swacademy.interior.member.application.port.`in`.SignInCommand
 import com.swacademy.interior.member.application.port.`in`.SignInUseCase
 import com.swacademy.interior.member.application.port.out.AnonymousLinkRepository
@@ -17,7 +18,7 @@ import org.springframework.transaction.annotation.Transactional
 class MemberService(
     private val members: MemberRepository,
     private val anonymousLinks: AnonymousLinkRepository,
-) : SignInUseCase, ManageMemberUseCase, LinkAnonymousHistoryUseCase {
+) : SignInUseCase, ManageMemberUseCase, LinkAnonymousHistoryUseCase, MemberDirectoryUseCase {
 
     /**
      * 같은 (제공자, 제공자 번호)는 한 회원. 탈퇴한 회원은 제공자 번호를 지웠으므로 여기서 찾히지 않고 새로 가입된다.
@@ -43,6 +44,12 @@ class MemberService(
         if (anonymousLinks.findById(anonymousId) != null) return false
         anonymousLinks.save(AnonymousLink.link(anonymousId, memberId))
         return true
+    }
+
+    @Transactional(readOnly = true)
+    override fun activeNicknames(memberIds: Collection<String>): Map<String, String> {
+        if (memberIds.isEmpty()) return emptyMap()
+        return members.findAllByIdIn(memberIds.toSet()).filter { it.isActive() }.associate { it.id to it.nickname }
     }
 
     private fun activeMember(memberId: String): Member {

@@ -43,6 +43,8 @@ class HomeFeed(
  */
 class HomeCard(
     val board: Board,
+    /** 보드 주인 닉네임 (활동 중인 회원만 피드에 나온다) */
+    val ownerNickname: String,
     val look: HomeLook,
     val comparison: LookComparison,
     val photoAnalysisId: String?,

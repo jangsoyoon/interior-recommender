@@ -2,6 +2,7 @@ package com.swacademy.interior.member.application
 
 import com.swacademy.interior.member.application.port.`in`.LinkAnonymousHistoryUseCase
 import com.swacademy.interior.member.application.port.`in`.ManageMemberUseCase
+import com.swacademy.interior.member.application.port.`in`.MemberDirectoryUseCase
 import com.swacademy.interior.member.application.port.`in`.SignInCommand
 import com.swacademy.interior.member.application.port.`in`.SignInUseCase
 import com.swacademy.interior.member.application.port.out.AnonymousLinkRepository
@@ -88,6 +89,17 @@ class MemberUseCaseTest {
         assertThatThrownBy { linker.link(member.id, "u_3f2a9c1b-4d5e") }
             .isInstanceOf(MemberException.Withdrawn::class.java)
     }
+
+    @Test
+    fun `닉네임은 활동 중인 회원 것만 돌려준다`() {
+        val active = signIn.signIn(kakao(subject = "a", nickname = "나무결집"))
+        val gone = signIn.signIn(kakao(subject = "b", nickname = "떠난회원"))
+        manage.withdraw(gone.id)
+        val directory: MemberDirectoryUseCase = service
+
+        assertThat(directory.activeNicknames(listOf(active.id, gone.id, "nope"))).containsExactlyEntriesOf(mapOf(active.id to "나무결집"))
+        assertThat(directory.activeNicknames(emptyList())).isEmpty()
+    }
 }
 
 private class FakeMemberRepository : MemberRepository {
@@ -99,6 +111,8 @@ private class FakeMemberRepository : MemberRepository {
 
     override fun findByProviderAndProviderSubject(provider: AuthProvider, providerSubject: String): Member? =
         saved.values.firstOrNull { it.provider == provider && it.providerSubject == providerSubject }
+
+    override fun findAllByIdIn(ids: Collection<String>): List<Member> = saved.values.filter { it.id in ids }
 }
 
 private class FakeAnonymousLinkRepository : AnonymousLinkRepository {

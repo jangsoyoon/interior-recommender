@@ -93,6 +93,9 @@
   .mint-banner .head { font-size: 13px; font-weight: 700; color: var(--mint); }
   .segment { display: flex; gap: 6px; flex-wrap: wrap; }
   .segment button { border-color: var(--mint-line); background: transparent; }
+  .owner { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+  .follow-btn { padding: 5px 12px; font-size: 12px; border-radius: 999px; }
+  .follow-btn.on { background: var(--mint-soft); color: var(--mint); border-color: var(--mint); font-weight: 700; }
   .segment button.on { border-color: var(--mint); color: var(--mint); font-weight: 700; background: var(--surface); }
 </style>
 </head>
@@ -194,14 +197,15 @@
     <section>
       <h2>다른 집 구경</h2>
       <div class="muted">회원들이 공개한 보드를 내 공간 사진과 비교해서 보여 드려요.</div>
-      <div id="homesNeedPhoto" class="row" style="margin-top:12px" hidden>
-        <span class="status">먼저 '사진으로 시작'에서 내 공간 사진을 올려 주세요. 분석이 끝나면 비교할 수 있어요.</span>
-        <button id="goPhotoBtn">사진 올리러 가기</button>
-      </div>
-      <div id="homesBody" hidden>
+      <div id="homesBody">
         <div class="board-list" role="tablist" aria-label="피드 종류" style="margin-top:12px">
           <button class="board-chip active" role="tab" data-homes="similar" aria-selected="true">비슷한 집</button>
           <button class="board-chip" role="tab" data-homes="new" aria-selected="false">새로운 분위기</button>
+          <button class="board-chip" role="tab" data-homes="following" aria-selected="false">팔로우</button>
+        </div>
+        <div id="homesNeedPhoto" class="row" style="margin-top:12px" hidden>
+          <span class="status">먼저 '사진으로 시작'에서 내 공간 사진을 올려 주세요. 분석이 끝나면 비교할 수 있어요.</span>
+          <button id="goPhotoBtn">사진 올리러 가기</button>
         </div>
         <div id="mineLine" class="compare" style="border-top:none; padding-top:12px"></div>
         <div id="newBanner" class="mint-banner" hidden>
@@ -215,7 +219,10 @@
         <div id="homesStatus" class="status" style="margin-top:12px"></div>
         <div id="homeGrid" class="home-grid"></div>
         <section id="homeBoard" class="box" hidden>
-          <h2 id="homeBoardTitle"></h2>
+          <div class="row" style="justify-content: space-between">
+            <h2 id="homeBoardTitle" style="margin:0"></h2>
+            <div id="homeBoardOwner" class="row"></div>
+          </div>
           <div id="homeBoardItems" class="grid"></div>
         </section>
       </div>
@@ -825,24 +832,50 @@ function tagLine(who, values, fresh = new Set()) {
   return `<div class="line"><span class="who">${esc(who)}</span>${tags || `<span class="muted">정보 없음</span>`}</div>`;
 }
 
-async function renderHomes() {
-  const ready = state.analysisId && state.analysisDone;
-  $("homesNeedPhoto").hidden = !!ready;
-  $("homesBody").hidden = !ready;
-  if (!ready) return;
+/** 보드 주인 이름 + 팔로우 버튼. 내 보드거나 주인 정보가 없으면 이름만 */
+function ownerLine(owner) {
+  const el = document.createElement("div"); el.className = "owner";
+  if (!owner) return el;
+  el.innerHTML = `<span class="muted"></span>`;
+  el.querySelector("span").textContent = owner.nickname;
+  const btn = document.createElement("button");
+  btn.className = "follow-btn";
+  const paint = (on) => { btn.classList.toggle("on", on); btn.textContent = on ? "팔로잉" : "팔로우"; btn.setAttribute("aria-pressed", String(on)); };
+  paint(owner.following);
+  btn.onclick = async () => {
+    if (!state.member) { askLogin(); return; }
+    const on = btn.classList.contains("on");
+    const r = await api("/api/v1/me/follows/" + encodeURIComponent(owner.memberId), on ? "DELETE" : "PUT");
+    if (r.status === 401) { askLogin(); return; }
+    if (!r.ok) { alert(r.data?.detail || "팔로우하지 못했어요."); return; }
+    owner.following = r.data.following;
+    paint(r.data.following);
+  };
+  el.appendChild(btn);
+  return el;
+}
 
-  const isNew = homes.view === "new";
+async function renderHomes() {
   document.querySelectorAll("[data-homes]").forEach(b => {
     const on = b.dataset.homes === homes.view;
     b.classList.toggle("active", on); b.setAttribute("aria-selected", String(on));
   });
+  $("homeBoard").hidden = true;
+  $("homeGrid").innerHTML = "";
+  if (homes.view === "following") return renderFollowing();
+
+  const ready = state.analysisId && state.analysisDone;
+  $("homesNeedPhoto").hidden = !!ready;
+  $("mineLine").hidden = !ready;
+  $("homesStatus").textContent = "";
+  if (!ready) { $("newBanner").hidden = true; return; }
+
+  const isNew = homes.view === "new";
   document.querySelectorAll("#newBanner [data-mode]").forEach(b => {
     const on = b.dataset.mode === homes.mode;
     b.classList.toggle("on", on); b.setAttribute("aria-checked", String(on));
   });
   $("newBanner").hidden = !isNew;
-  $("homeBoard").hidden = true;
-  $("homeGrid").innerHTML = "";
   $("homesStatus").textContent = "불러오는 중...";
 
   const mode = isNew ? homes.mode : "similar";
@@ -866,13 +899,46 @@ async function renderHomes() {
     el.innerHTML = `${photo}
       <div class="body">
         <span class="title"></span>
+        <div data-a="owner"></div>
         <span class="muted">${h.kind === "INSPIRATION" ? "추구미 보드" : "우리 집 보드"} · ${esc(SPACE_LABEL[h.look.space] || "공간")}</span>
         ${isNew || h.difference !== "SAME_FEEL" ? `<span class="diff-label">${esc(DIFF_LABEL[h.difference] || "")}</span>` : ""}
         <div class="compare">${tagLine("내 공간", mine)}${tagLine("이 집", theirs, fresh)}</div>
         <div class="actions"><button data-a="open">보드 보기</button></div>
       </div>`;
     el.querySelector(".title").textContent = h.title;
+    el.querySelector('[data-a="owner"]').replaceWith(ownerLine(h.owner));
     el.querySelector('[data-a="open"]').onclick = () => openHomeBoard(h.boardId);
+    $("homeGrid").appendChild(el);
+  });
+}
+
+/** 팔로우 피드: 팔로우한 회원들의 공개 보드 (로그인 필요, 공간 사진은 없어도 된다) */
+async function renderFollowing() {
+  $("homesNeedPhoto").hidden = true;
+  $("newBanner").hidden = true;
+  $("mineLine").hidden = true;
+  if (!state.member) {
+    $("homesStatus").innerHTML = `팔로우한 회원의 보드를 보려면 로그인해 주세요. <button id="followLoginBtn">로그인</button>`;
+    $("followLoginBtn").onclick = askLogin;
+    return;
+  }
+  $("homesStatus").textContent = "불러오는 중...";
+  const r = await api("/api/v1/me/following/boards?limit=30");
+  if (!r.ok) { $("homesStatus").textContent = r.data?.detail || "불러오지 못했어요."; return; }
+  $("homesStatus").textContent = r.data.length ? `${r.data.length}개 보드`
+    : "아직 팔로우한 회원이 없어요. 비슷한 집이나 새로운 분위기에서 마음에 드는 집을 팔로우해 보세요.";
+  r.data.forEach(({ board, owner }) => {
+    const el = document.createElement("article"); el.className = "home-card";
+    el.innerHTML = `${board.coverImageUrl ? `<div class="photo has-img"><img src="${esc(board.coverImageUrl)}" loading="lazy" alt=""></div>` : `<div class="photo"></div>`}
+      <div class="body">
+        <span class="title"></span>
+        <div data-a="owner"></div>
+        <span class="muted">${board.kind === "INSPIRATION" ? `추구미 보드 · 사진 ${board.photoCount}장` : `우리 집 보드 · 짝꿍 ${board.pinCount}개`}</span>
+        <div class="actions"><button data-a="open">보드 보기</button></div>
+      </div>`;
+    el.querySelector(".title").textContent = board.title;
+    el.querySelector('[data-a="owner"]').replaceWith(ownerLine(owner));
+    el.querySelector('[data-a="open"]').onclick = () => openHomeBoard(board.boardId);
     $("homeGrid").appendChild(el);
   });
 }
@@ -884,6 +950,7 @@ async function openHomeBoard(boardId) {
   const b = r.data;
   $("homeBoard").hidden = false;
   $("homeBoardTitle").textContent = b.title;
+  $("homeBoardOwner").replaceChildren(ownerLine(b.owner));
   $("homeBoardItems").innerHTML = "";
   b.items.forEach(item => {
     const el = document.createElement("div"); el.className = "card";

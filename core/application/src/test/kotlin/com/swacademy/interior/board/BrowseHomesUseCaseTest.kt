@@ -15,6 +15,7 @@ import com.swacademy.interior.board.domain.BoardKind
 import com.swacademy.interior.board.domain.HomeFeedMode
 import com.swacademy.interior.board.domain.LookDifference
 import com.swacademy.interior.board.domain.Visibility
+import com.swacademy.interior.member.application.port.`in`.MemberDirectoryUseCase
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
@@ -25,7 +26,11 @@ class BrowseHomesUseCaseTest {
 
     private val boards = HomesTestBoardRepository()
     private val analyses = FakeAnalyses()
-    private val useCase: BrowseHomesUseCase = BrowseHomesService(boards, analyses)
+    /** 활동 중인 회원 닉네임. 여기 없는 회원은 탈퇴한 회원으로 본다 */
+    private val nicknames = mutableMapOf("u1" to "나무결집", "u2" to "세이지룸", "u3" to "재팬디하우스", "u4" to "모노화이트",
+        "u5" to "블랙앤우드", "u6" to "비공개씨", "u7" to "대기중", "member-me" to "나")
+    private val useCase: BrowseHomesUseCase =
+        BrowseHomesService(boards, analyses, MemberDirectoryUseCase { ids -> nicknames.filterKeys { it in ids } })
 
     private val me = "member-me"
     private val bed = listOf(RoomFurniture("Beds"))
@@ -126,6 +131,17 @@ class BrowseHomesUseCaseTest {
         assertThatThrownBy { useCase.feed(HomeFeedCommand(pending.id)) }
             .isInstanceOf(BoardException.PhotoNotAnalyzed::class.java)
     }
+
+    @Test
+    fun `카드에 보드 주인 닉네임이 붙고, 탈퇴한 회원의 보드는 빠진다`() {
+        neighbors()
+        nicknames.remove("u2")  // 색만 다른 집의 주인이 탈퇴
+
+        val homes = useCase.feed(HomeFeedCommand(mine.id, HomeFeedMode.SIMILAR, me)).homes
+
+        assertThat(homes.map { it.board.title }).doesNotContain("colorOnly")
+        assertThat(homes.first { it.board.title == "same" }.ownerNickname).isEqualTo("나무결집")
+    }
 }
 
 private class FakeAnalyses : GetRoomAnalysisUseCase {
@@ -151,6 +167,9 @@ private class HomesTestBoardRepository : BoardRepository {
         store.values.filter { it.ownerId == ownerId }.reversed()
     override fun findByVisibilityOrderByCreatedAtDesc(visibility: Visibility, limit: Limit): List<Board> =
         store.values.filter { it.visibility == visibility }.reversed().take(limit.max())
+
+    override fun findByOwnerIdInAndVisibilityOrderByCreatedAtDesc(ownerIds: Collection<String>, visibility: Visibility, limit: Limit): List<Board> =
+        store.values.filter { it.ownerId in ownerIds && it.visibility == visibility }.reversed().take(limit.max())
     override fun delete(board: Board) {
         store.remove(board.id)
     }

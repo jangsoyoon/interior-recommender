@@ -16,5 +16,8 @@ interface BoardRepository : Repository<Board, String> {
     /** 다른 집 구경 후보: 공개 보드를 최근에 만든 순으로 limit 개까지 */
     fun findByVisibilityOrderByCreatedAtDesc(visibility: Visibility, limit: Limit): List<Board>
 
+    /** 팔로우 피드: 팔로우한 회원들의 공개 보드를 최근에 만든 순으로 limit 개까지 */
+    fun findByOwnerIdInAndVisibilityOrderByCreatedAtDesc(ownerIds: Collection<String>, visibility: Visibility, limit: Limit): List<Board>
+
     fun delete(board: Board)
 }

@@ -146,7 +146,40 @@ class AnonymousLink private constructor(
     }
 }
 
+/**
+ * 팔로우. 그 회원이 공개한 보드를 "팔로우" 피드에서 모아 본다.
+ * 같은 쌍은 한 번만 (DB 유일 제약이 동시에 두 번 누른 경우를 막는다). 자기 자신은 팔로우할 수 없다
+ */
+@Entity
+@Table(name = "member_follow")
+class Follow private constructor(
+    @Id
+    @Column(name = "follow_id")
+    val id: String,
+
+    @Column(name = "follower_id", nullable = false)
+    val followerId: String,
+
+    @Column(name = "followee_id", nullable = false)
+    val followeeId: String,
+
+    @Column(name = "followed_at", nullable = false)
+    val followedAt: Instant,
+) {
+    override fun equals(other: Any?): Boolean = other is Follow && other.id == id
+    override fun hashCode(): Int = id.hashCode()
+
+    companion object {
+        fun of(followerId: String, followeeId: String, at: Instant = Instant.now()): Follow {
+            require(followerId.isNotBlank() && followeeId.isNotBlank()) { "회원 번호가 비어 있습니다" }
+            if (followerId == followeeId) throw MemberException.CannotFollowSelf(followerId)
+            return Follow(UUID.randomUUID().toString(), followerId, followeeId, at)
+        }
+    }
+}
+
 sealed class MemberException(message: String) : RuntimeException(message) {
     class NotFound(val memberId: String) : MemberException("회원을 찾을 수 없습니다")
     class Withdrawn(val memberId: String) : MemberException("탈퇴한 회원입니다")
+    class CannotFollowSelf(val memberId: String) : MemberException("자기 자신은 팔로우할 수 없습니다")
 }
