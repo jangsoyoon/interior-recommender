@@ -1,6 +1,8 @@
 package com.swacademy.interior.board.application.port.out
 
 import com.swacademy.interior.board.domain.Board
+import com.swacademy.interior.board.domain.Visibility
+import org.springframework.data.domain.Limit
 import org.springframework.data.repository.Repository
 
 /** 보드 저장소. Spring Data JPA가 직접 구현한다 (메서드 이름으로 쿼리) */
@@ -10,6 +12,9 @@ interface BoardRepository : Repository<Board, String> {
     fun findById(id: String): Board?
 
     fun findByOwnerIdOrderByCreatedAtDesc(ownerId: String): List<Board>
+
+    /** 다른 집 구경 후보: 공개 보드를 최근에 만든 순으로 limit 개까지 */
+    fun findByVisibilityOrderByCreatedAtDesc(visibility: Visibility, limit: Limit): List<Board>
 
     fun delete(board: Board)
 }

@@ -27,6 +27,8 @@ import com.swacademy.interior.board.domain.BoardKind
 import com.swacademy.interior.recommendation.application.fake.FakeProductRepository
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
+import com.swacademy.interior.board.domain.Visibility
+import org.springframework.data.domain.Limit
 import org.junit.jupiter.api.Test
 
 /** 추구미 사진 UseCase. 인터페이스 기준으로만 테스트한다. */
@@ -197,6 +199,9 @@ private class PhotoTestBoardRepository : BoardRepository {
     override fun findById(id: String): Board? = store[id]
     override fun findByOwnerIdOrderByCreatedAtDesc(ownerId: String): List<Board> =
         store.values.filter { it.ownerId == ownerId }.reversed()
+
+    override fun findByVisibilityOrderByCreatedAtDesc(visibility: Visibility, limit: Limit): List<Board> =
+        store.values.filter { it.visibility == visibility }.reversed().take(limit.max())
     override fun delete(board: Board) {
         store.remove(board.id)
     }

@@ -17,6 +17,7 @@ import com.swacademy.interior.recommendation.application.fake.FakeProductReposit
 import com.swacademy.interior.recommendation.application.fake.product
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.springframework.data.domain.Limit
 import org.junit.jupiter.api.Test
 
 /** 보드 UseCase. 인터페이스 기준으로만 테스트한다. */
@@ -146,6 +147,9 @@ private class FakeBoardRepository : BoardRepository {
 
     override fun findByOwnerIdOrderByCreatedAtDesc(ownerId: String): List<Board> =
         store.values.filter { it.ownerId == ownerId }.reversed()  // 같은 시각에 만든 경우에도 넣은 순서의 반대
+
+    override fun findByVisibilityOrderByCreatedAtDesc(visibility: Visibility, limit: Limit): List<Board> =
+        store.values.filter { it.visibility == visibility }.reversed().take(limit.max())
 
     override fun delete(board: Board) {
         store.remove(board.id)

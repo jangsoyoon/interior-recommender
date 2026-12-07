@@ -17,6 +17,8 @@ import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 import org.springframework.transaction.support.TransactionTemplate
+import org.springframework.data.domain.Limit
+import java.time.Instant
 import java.util.UUID
 
 /** 보드와 핀(@ElementCollection + 순서 칼럼)을 실제 PostgreSQL에서 확인한다. */
@@ -116,6 +118,24 @@ class BoardPersistenceIntegrationTest {
         }
         assertThat(analyses.findById(a2)).isNull()
         assertThat(boards.findById(id)).isNull()
+    }
+
+    @Test
+    fun `공개 보드만 최근에 만든 순으로 limit 개까지 읽는다`() {
+        val owner = member()
+        val base = Instant.parse("2026-12-07T00:00:00Z")
+        val old = Board.create(owner, BoardKind.HOME, "예전 공개", base).apply { publish() }
+        val hidden = Board.create(owner, BoardKind.HOME, "비공개", base.plusSeconds(10))
+        val mid = Board.create(owner, BoardKind.INSPIRATION, "중간 공개", base.plusSeconds(20)).apply { publish() }
+        val recent = Board.create(owner, BoardKind.HOME, "최근 공개", base.plusSeconds(30)).apply { publish() }
+        listOf(old, hidden, mid, recent).forEach { boards.save(it) }
+
+        val found = tx.execute { boards.findByVisibilityOrderByCreatedAtDesc(Visibility.PUBLIC, Limit.of(500)).map { it.id } }!!
+            .filter { it in setOf(old.id, hidden.id, mid.id, recent.id) }
+        val top = tx.execute { boards.findByVisibilityOrderByCreatedAtDesc(Visibility.PUBLIC, Limit.of(1)) }!!
+
+        assertThat(found).containsExactly(recent.id, mid.id, old.id)
+        assertThat(top).hasSize(1)
     }
 
     companion object {

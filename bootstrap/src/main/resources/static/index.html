@@ -8,11 +8,13 @@
   :root {
     --bg: #f6f5f2; --surface: #ffffff; --text: #222; --muted: #6b6b6b; --line: #e3e0da;
     --accent: #2b6cb0; --accent-soft: #e8f0fa; --room: #2f855a; --room-soft: #e6f4ec; --gem: #975a16; --gem-soft: #fdf3d8;
+    --mint: #2f6f5a; --mint-soft: #e3f3ec; --mint-line: #cfe6dc;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: #17181a; --surface: #222327; --text: #ececec; --muted: #a0a0a0; --line: #34363b;
       --accent: #7fb2ec; --accent-soft: #23344a; --room: #6fcf97; --room-soft: #1f3a2b; --gem: #f0c36a; --gem-soft: #3d3220;
+      --mint: #8fd3b8; --mint-soft: #1d362d; --mint-line: #2d4f42;
     }
   }
   * { box-sizing: border-box; }
@@ -73,6 +75,25 @@
     border: 2px solid #fff; background: rgba(34, 34, 34, 0.75); color: #fff; font-size: 18px; line-height: 24px; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
   .piece-btn.active { background: var(--accent); }
   .photo-upload { margin-top: 14px; padding: 12px 14px; border: 1px dashed var(--line); border-radius: 10px; }
+  /* 다른 집 구경 */
+  .home-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; margin-top: 14px; }
+  .home-card { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--surface); display: flex; flex-direction: column; }
+  .home-card .photo { height: 190px; background: var(--bg); display: flex; align-items: flex-end; gap: 6px; padding: 10px; }
+  .home-card .photo img { width: 100%; height: 100%; object-fit: cover; }
+  .home-card .photo.has-img { padding: 0; }
+  .home-card .body { padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+  .home-card .title { font-size: 15px; font-weight: 700; }
+  .diff-label { align-self: flex-start; font-size: 11.5px; font-weight: 700; color: var(--mint); background: var(--mint-soft); border-radius: 999px; padding: 3px 9px; }
+  .compare { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--line); padding-top: 10px; }
+  .compare .line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .compare .who { width: 44px; font-size: 11.5px; color: var(--muted); flex: none; }
+  .tag { font-size: 12px; padding: 3px 8px; border-radius: 999px; background: var(--bg); }
+  .tag.new { background: var(--mint-soft); color: var(--mint); font-weight: 700; }
+  .mint-banner { margin-top: 12px; background: var(--mint-soft); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+  .mint-banner .head { font-size: 13px; font-weight: 700; color: var(--mint); }
+  .segment { display: flex; gap: 6px; flex-wrap: wrap; }
+  .segment button { border-color: var(--mint-line); background: transparent; }
+  .segment button.on { border-color: var(--mint); color: var(--mint); font-weight: 700; background: var(--surface); }
 </style>
 </head>
 <body>
@@ -88,6 +109,7 @@
   <button class="tab active" data-tab="photo">사진으로 시작</button>
   <button class="tab" data-tab="browse">전체 보기</button>
   <button class="tab" data-tab="boards">내 보드</button>
+  <button class="tab" data-tab="homes">다른 집 구경</button>
 </div>
 
 <main>
@@ -164,6 +186,39 @@
       <div id="boardPhotos" class="grid"></div>
       <div id="pieceResults"></div>
       <div id="boardItems" class="grid"></div>
+    </section>
+  </div>
+
+  <!-- 탭 4: 다른 집 구경 (내 공간 사진과 비교) -->
+  <div class="panel" id="tab-homes" hidden>
+    <section>
+      <h2>다른 집 구경</h2>
+      <div class="muted">회원들이 공개한 보드를 내 공간 사진과 비교해서 보여 드려요.</div>
+      <div id="homesNeedPhoto" class="row" style="margin-top:12px" hidden>
+        <span class="status">먼저 '사진으로 시작'에서 내 공간 사진을 올려 주세요. 분석이 끝나면 비교할 수 있어요.</span>
+        <button id="goPhotoBtn">사진 올리러 가기</button>
+      </div>
+      <div id="homesBody" hidden>
+        <div class="board-list" role="tablist" aria-label="피드 종류" style="margin-top:12px">
+          <button class="board-chip active" role="tab" data-homes="similar" aria-selected="true">비슷한 집</button>
+          <button class="board-chip" role="tab" data-homes="new" aria-selected="false">새로운 분위기</button>
+        </div>
+        <div id="mineLine" class="compare" style="border-top:none; padding-top:12px"></div>
+        <div id="newBanner" class="mint-banner" hidden>
+          <span class="head">★ 내 공간과 분위기가 다른 집</span>
+          <span style="font-size:13px">같은 공간이지만 색이나 스타일이 다른 집이에요. 무엇이 다른지 함께 보여 드려요.</span>
+          <div class="segment" role="radiogroup" aria-label="얼마나 다르게">
+            <button class="on" role="radio" data-mode="different" aria-checked="true">완전히 다른 분위기</button>
+            <button role="radio" data-mode="one-step" aria-checked="false">한 가지만 다른 집</button>
+          </div>
+        </div>
+        <div id="homesStatus" class="status" style="margin-top:12px"></div>
+        <div id="homeGrid" class="home-grid"></div>
+        <section id="homeBoard" class="box" hidden>
+          <h2 id="homeBoardTitle"></h2>
+          <div id="homeBoardItems" class="grid"></div>
+        </section>
+      </div>
     </section>
   </div>
 
@@ -244,7 +299,9 @@ document.querySelectorAll(".tab").forEach(t => t.onclick = () => {
   $("tab-photo").hidden = state.tab !== "photo";
   $("tab-browse").hidden = state.tab !== "browse";
   $("tab-boards").hidden = state.tab !== "boards";
+  $("tab-homes").hidden = state.tab !== "homes";
   $("resultSection").hidden = true; state.anchor = null;
+  if (state.tab === "homes") renderHomes();
   if (state.tab === "browse" && !$("searchResults").children.length) search();
   if (state.tab === "boards") renderBoardsTab();
 });
@@ -751,6 +808,96 @@ async function createInspirationBoard() {
   if (!r.ok) { alert(r.data?.detail || "보드를 만들지 못했어요."); return; }
   state.openBoardId = r.data.boardId;
   renderBoardsTab();
+}
+
+// ── 다른 집 구경: 비슷한 집 / 새로운 분위기 (완전히 다른 · 한 가지만 다른) ──
+const homes = { view: "similar", mode: "different" };
+const DIFF_LABEL = { SAME_FEEL: "분위기가 비슷해요", ONLY_COLOR: "색만 달라요", ONLY_STYLE: "스타일만 달라요", BOTH: "스타일도 색도 달라요" };
+const SPACE_LABEL = { BEDROOM: "침실", WORKSPACE: "작업 공간", DINING: "다이닝" };
+
+document.querySelectorAll("[data-homes]").forEach(b => b.onclick = () => { homes.view = b.dataset.homes; renderHomes(); });
+document.querySelectorAll("#newBanner [data-mode]").forEach(b => b.onclick = () => { homes.mode = b.dataset.mode; renderHomes(); });
+$("goPhotoBtn").onclick = () => document.querySelector('.tab[data-tab="photo"]').click();
+
+/** 태그 한 줄. fresh 에 든 값은 민트로 강조 (이 집에만 있는 스타일·색) */
+function tagLine(who, values, fresh = new Set()) {
+  const tags = values.map(v => `<span class="tag${fresh.has(v) ? " new" : ""}">${esc(v)}</span>`).join("");
+  return `<div class="line"><span class="who">${esc(who)}</span>${tags || `<span class="muted">정보 없음</span>`}</div>`;
+}
+
+async function renderHomes() {
+  const ready = state.analysisId && state.analysisDone;
+  $("homesNeedPhoto").hidden = !!ready;
+  $("homesBody").hidden = !ready;
+  if (!ready) return;
+
+  const isNew = homes.view === "new";
+  document.querySelectorAll("[data-homes]").forEach(b => {
+    const on = b.dataset.homes === homes.view;
+    b.classList.toggle("active", on); b.setAttribute("aria-selected", String(on));
+  });
+  document.querySelectorAll("#newBanner [data-mode]").forEach(b => {
+    const on = b.dataset.mode === homes.mode;
+    b.classList.toggle("on", on); b.setAttribute("aria-checked", String(on));
+  });
+  $("newBanner").hidden = !isNew;
+  $("homeBoard").hidden = true;
+  $("homeGrid").innerHTML = "";
+  $("homesStatus").textContent = "불러오는 중...";
+
+  const mode = isNew ? homes.mode : "similar";
+  const r = await api(`/api/v1/homes?analysisId=${encodeURIComponent(state.analysisId)}&mode=${mode}&limit=20`);
+  if (!r.ok) { $("homesStatus").textContent = r.data?.detail || "불러오지 못했어요."; return; }
+  const feed = r.data;
+  const mine = [...feed.mine.styles, ...feed.mine.palette];
+  const space = SPACE_LABEL[feed.mine.space] || "내 공간";
+  $("mineLine").innerHTML = tagLine(space, mine);
+  $("homesStatus").textContent = feed.homes.length ? `${feed.homes.length}곳 · 규칙 ${feed.modelVersion}`
+    : (isNew ? "아직 분위기가 다른 공개 보드가 없어요." : "아직 공개된 보드가 없어요.");
+
+  feed.homes.forEach(h => {
+    const el = document.createElement("article"); el.className = "home-card";
+    const theirs = [...h.look.styles, ...h.look.palette];
+    const fresh = new Set([...h.newStyles, ...h.newColors]);
+    // 우리 집 보드는 사진을 내보내지 않으니 색 견본으로 대신한다
+    const photo = h.photoUrl
+      ? `<div class="photo has-img"><img src="${esc(h.photoUrl)}" loading="lazy" alt=""></div>`
+      : `<div class="photo">${h.look.palette.map(c => `<span class="swatch" title="${esc(c)}" style="background:${SWATCH[c] || "var(--line)"}"></span>`).join("")}</div>`;
+    el.innerHTML = `${photo}
+      <div class="body">
+        <span class="title"></span>
+        <span class="muted">${h.kind === "INSPIRATION" ? "추구미 보드" : "우리 집 보드"} · ${esc(SPACE_LABEL[h.look.space] || "공간")}</span>
+        ${isNew || h.difference !== "SAME_FEEL" ? `<span class="diff-label">${esc(DIFF_LABEL[h.difference] || "")}</span>` : ""}
+        <div class="compare">${tagLine("내 공간", mine)}${tagLine("이 집", theirs, fresh)}</div>
+        <div class="actions"><button data-a="open">보드 보기</button></div>
+      </div>`;
+    el.querySelector(".title").textContent = h.title;
+    el.querySelector('[data-a="open"]').onclick = () => openHomeBoard(h.boardId);
+    $("homeGrid").appendChild(el);
+  });
+}
+
+/** 다른 회원의 공개 보드를 읽기 전용으로 보여 준다 (담은 상품) */
+async function openHomeBoard(boardId) {
+  const r = await api("/api/v1/boards/" + boardId);
+  if (!r.ok) { alert(r.data?.detail || "보드를 열지 못했어요."); return; }
+  const b = r.data;
+  $("homeBoard").hidden = false;
+  $("homeBoardTitle").textContent = b.title;
+  $("homeBoardItems").innerHTML = "";
+  b.items.forEach(item => {
+    const el = document.createElement("div"); el.className = "card";
+    el.innerHTML = `<img src="${esc(item.imageUrl)}" loading="lazy" alt=""><div class="name"></div>
+      <div class="meta">${esc(item.category)}</div>
+      <div class="actions"><button data-a="open">자세히</button><button data-a="match">어울리는 것</button></div>`;
+    el.querySelector(".name").textContent = item.name;
+    el.querySelector('[data-a="open"]').onclick = () => window.open("https://www.amazon.com/dp/" + item.itemId, "_blank", "noopener");
+    // 남의 집 상품을 기준으로, 내 공간에 맞춘 조합 추천
+    el.querySelector('[data-a="match"]').onclick = () => selectAnchor(item, state.analysisId);
+    $("homeBoardItems").appendChild(el);
+  });
+  if (!b.items.length) $("homeBoardItems").innerHTML = `<div class="muted">담은 상품이 없는 보드예요.</div>`;
+  $("homeBoard").scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
 // ── 시작 ──
