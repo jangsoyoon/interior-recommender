@@ -38,6 +38,9 @@ interior:
     dirs: ${INTERIOR_SPIKE_DIRS:}
     # 예전 이름 (폴더 하나). 넣어 두었으면 dirs 앞에 붙는다
     dir: ${INTERIOR_SPIKE_DIR:}
+    # 텍스트 투영 벡터 폴더들 (manifest score "cosine", 쉼표로 구분). 학습 벡터가 없는 새 상품의 기준 상품 어울림에만 쓴다
+    # 상품 사진 + 태그로 쓴 프로필 글(3회)을 project_text.py 로 투영해 평균 낸 벡터
+    text-dirs: ${INTERIOR_SPIKE_TEXT_DIRS:}
   scoring:
     # 비워 두면 코드 기본값 (CompatibilityWeights). 바꾸면 version 도 새 이름으로 주는 게 좋다
     # pair-model: 6.0               # 다이닝 상품 → 상품 학습 모델 어울림. 0이면 끔

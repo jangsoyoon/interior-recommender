@@ -31,6 +31,26 @@ class SpikeTasteAdapterTest {
 
     private fun adapter(vararg dirs: String) = SpikeTasteAdapter(SpikeProperties(dirs = dirs.toList()))
 
+    /** 팀원 텍스트 투영 export 와 같은 형식 (item_text_emb.f32, 길이 1, score cosine) */
+    private fun textExport(name: String, version: String, rows: Map<String, Pair<Float, Float>>): String {
+        val dir = Files.createDirectories(temp.resolve(name))
+        val buffer = ByteBuffer.allocate(rows.size * 2 * 4).order(ByteOrder.LITTLE_ENDIAN)
+        rows.values.forEach { (x, y) ->
+            val n = Math.sqrt((x * x + y * y).toDouble()).toFloat()
+            buffer.putFloat(x / n).putFloat(y / n)
+        }
+        Files.write(dir.resolve("item_text_emb.f32"), buffer.array())
+        Files.writeString(dir.resolve("item_ids.txt"), rows.keys.joinToString("\n", postfix = "\n"))
+        Files.writeString(
+            dir.resolve("manifest.json"),
+            """{"modelVersion": "$version", "vector": "상품 프로필 텍스트의 투영 벡터", "score": "cosine", "dim": 2, "items": {"vectors": "item_text_emb.f32", "ids": "item_ids.txt", "rows": ${rows.size}}}""",
+        )
+        return dir.toString()
+    }
+
+    private fun withText(learned: List<String>, text: List<String>) =
+        SpikeTasteAdapter(SpikeProperties(dirs = learned, textDirs = text))
+
     private fun ids(vararg s: String) = s.map(::ProductId)
 
     @Test
@@ -90,6 +110,58 @@ class SpikeTasteAdapterTest {
         val cosine = export("cos", "c1", mapOf("A" to (1f to 0f)), score = "cosine")
         assertThat(adapter(cosine).isEnabled()).isFalse()
         assertThat(adapter(cosine, room()).isEnabled()).isTrue()
+    }
+
+    @Test
+    fun `학습 벡터가 후보를 충분히 덮으면 어울림은 학습 벡터로 매긴다`() {
+        val text = textExport("text", "d1", mapOf("A" to (1f to 0f), "B" to (1f to 0f), "C" to (0f to 1f)))
+        val adapter = withText(listOf(dining()), listOf(text))
+
+        val result = adapter.pairScores(ProductId("A"), ids("B", "C"))
+
+        assertThat(result.modelVersions).containsExactly("d1")
+        assertThat(result.scores[ProductId("B")]).isCloseTo(0.0, within(1e-9))  // 학습 벡터로는 A 와 B 가 직각
+    }
+
+    @Test
+    fun `기준 상품이나 후보가 학습 벡터에 없으면 텍스트 투영 벡터로 매긴다`() {
+        // 새 상품 N1~N3 은 학습 벡터가 없고, 사진 글 투영 벡터만 있다
+        val text = textExport(
+            "text", "d1",
+            mapOf("A" to (1f to 0f), "N1" to (2f to 0f), "N2" to (0f to 3f), "N3" to (1f to 1f)),
+        )
+        val adapter = withText(listOf(dining()), listOf(text))
+
+        val newAnchor = adapter.pairScores(ProductId("N1"), ids("N2", "N3"))
+        assertThat(newAnchor.modelVersions).containsExactly("d1-text")
+        assertThat(newAnchor.scores[ProductId("N3")]).isCloseTo(Math.sqrt(0.5), within(1e-6))
+
+        // 기준 상품 A 는 학습 벡터에도 있지만 후보 셋 중 C 하나만 덮어서 텍스트 투영으로 매긴다. 두 종류를 섞지 않는다
+        val mostlyNew = adapter.pairScores(ProductId("A"), ids("N1", "N2", "C"))
+        assertThat(mostlyNew.modelVersions).containsExactly("d1-text")
+        assertThat(mostlyNew.scores.keys).containsExactlyInAnyOrder(ProductId("N1"), ProductId("N2"))
+    }
+
+    @Test
+    fun `어느 모델도 후보를 절반 이상 덮지 못하면 더 많이 덮는 모델을 쓴다`() {
+        val text = textExport("text", "d1", mapOf("A" to (1f to 0f), "N1" to (1f to 0f)))
+        val adapter = withText(listOf(dining()), listOf(text))
+
+        // 후보 5개 중 학습 벡터는 B, C 두 개, 텍스트는 N1 하나를 덮음
+        val result = adapter.pairScores(ProductId("A"), ids("B", "C", "N1", "X", "Y"))
+        assertThat(result.modelVersions).containsExactly("d1")
+        assertThat(result.scores).hasSize(2)
+    }
+
+    @Test
+    fun `텍스트 투영 모델은 회원 취향에 쓰지 않고 점수 방식이 맞아야 읽는다`() {
+        val text = textExport("text", "d1", mapOf("A" to (1f to 0f), "B" to (0f to 1f)))
+        val textOnly = withText(emptyList(), listOf(text))
+
+        assertThat(textOnly.isEnabled()).isTrue()
+        assertThat(textOnly.tasteScores(ids("A"), ids("B")).isEmpty()).isTrue()
+        // 학습 벡터 폴더(score dot)를 텍스트 자리에 넣으면 건너뛴다
+        assertThat(withText(emptyList(), listOf(dining())).isEnabled()).isFalse()
     }
 
     @Test

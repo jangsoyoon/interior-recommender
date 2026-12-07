@@ -250,7 +250,8 @@ document.querySelectorAll(".tab").forEach(t => t.onclick = () => {
 });
 
 // ── 공통: 상품 카드 ──
-function productCard(item, { ctx, position, surface, selectable, onSelect }) {
+/** onMatch 를 주면 "어울리는 것" 버튼이 생긴다 (사진 속 가구로 찾은 상품 → 그 상품에 어울리는 조합) */
+function productCard(item, { ctx, position, surface, selectable, onSelect, onMatch }) {
   const el = document.createElement("div");
   el.className = "card" + (state.anchor?.itemId === item.itemId ? " selected" : "");
   const reasons = item.reasons || [];
@@ -260,7 +261,7 @@ function productCard(item, { ctx, position, surface, selectable, onSelect }) {
     ${item.score !== undefined ? `<div class="score">어울림 ${item.score.toFixed(1)}</div>` : ""}
     <div class="meta">평점 ${(item.ratingCount ?? item.reviewCount).toLocaleString()}개${item.styles ? " · " + esc([...item.styles].join("/") || "스타일 미상") : ""}</div>
     <div class="chips">${reasons.map(x => `<span class="chip ${x.startsWith("공간") ? "room" : ""}">${esc(x)}</span>`).join("")}</div>
-    ${selectable ? "" : `<div class="actions"><button data-a="open">자세히</button><button data-a="save">${state.saved.has(item.itemId) ? "저장됨" : "저장"}</button></div>`}`;
+    ${selectable ? "" : `<div class="actions"><button data-a="open">자세히</button><button data-a="save">${state.saved.has(item.itemId) ? "저장됨" : "저장"}</button>${onMatch ? `<button data-a="match" title="이 상품에 어울리는 다른 품목 보기">어울리는 것</button>` : ""}</div>`}`;
   el.querySelector(".name").textContent = item.name;
   if (selectable) {
     el.onclick = () => { if (ctx) track(ctx, "click", item, position, surface); onSelect(item); };
@@ -269,6 +270,10 @@ function productCard(item, { ctx, position, surface, selectable, onSelect }) {
     el.querySelector('[data-a="open"]').onclick = () => {
       track(ctx, "click", item, position, surface);
       window.open("https://www.amazon.com/dp/" + item.itemId, "_blank", "noopener");
+    };
+    if (onMatch) el.querySelector('[data-a="match"]').onclick = () => {
+      track(ctx, "click", item, position, surface);
+      onMatch(item);
     };
     el.querySelector('[data-a="save"]').onclick = async (e) => {
       if (state.saved.has(item.itemId)) return;
@@ -393,7 +398,8 @@ async function search() {
 }
 
 // ── 공통: 기준 상품을 고르면 바로 추천 ──
-async function selectAnchor(p) {
+/** @param analysisId 공간으로 쓸 분석 (없으면 사진으로 시작 탭에서 올린 내 방) */
+async function selectAnchor(p, analysisId) {
   state.anchor = p;
   document.querySelectorAll(".card.selected").forEach(c => c.classList.remove("selected"));
   $("resultSection").hidden = false;
@@ -404,7 +410,8 @@ async function selectAnchor(p) {
   $("resultSection").scrollIntoView({ behavior: "smooth" });
 
   const body = { anchorItemId: p.itemId, topN: 6 };
-  if (state.tab === "photo" && state.analysisDone) body.analysisId = state.analysisId;
+  if (analysisId) body.analysisId = analysisId;
+  else if (state.tab === "photo" && state.analysisDone) body.analysisId = state.analysisId;
   const resp = await fetch("/api/v1/recommendations", {
     method: "POST", headers: { "Content-Type": "application/json", ...csrfHeaders() }, body: JSON.stringify(body),
   });
@@ -710,8 +717,10 @@ async function showSimilar(boardId, analysisId, index, piece) {
   const s = r.data;
   const ctx = { recommendationId: s.recommendationId, modelVersion: s.modelVersion, roomApplied: false };
   const grid = document.createElement("div"); grid.className = "grid";
-  s.items.forEach((item, i) => grid.appendChild(productCard(item, { ctx, position: i + 1, surface: "piece:" + s.category })));
-  const note = s.imageCompared ? "사진 속 가구 모양과 색·마감·소재로 찾았어요."
+  // "어울리는 것": 이 상품을 기준으로 다른 품목 추천. 추구미 사진을 공간으로 함께 넘겨 그 분위기에 맞춘다
+  const onMatch = (item) => selectAnchor(item, analysisId);
+  s.items.forEach((item, i) => grid.appendChild(productCard(item, { ctx, position: i + 1, surface: "piece:" + s.category, onMatch })));
+  const note = s.imageCompared ? "사진 속 가구 모양으로 찾았어요. ‘어울리는 것’을 누르면 그 상품과 이 사진 분위기에 맞는 다른 품목을 보여 줘요."
     : "이 사진은 예전에 분석해서 가구 모양 비교 없이 색·마감·소재로만 찾았어요.";
   box.querySelector(".muted").textContent = s.items.length ? note : "이 품목의 상품이 아직 카탈로그에 없어요.";
   box.appendChild(grid);
