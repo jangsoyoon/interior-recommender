@@ -1,5 +1,6 @@
 package com.swacademy.interior.recommendation.application.port.`in`
 
+import com.swacademy.interior.recommendation.domain.Audience
 import com.swacademy.interior.recommendation.domain.ProductId
 import com.swacademy.interior.recommendation.domain.Recommendation
 
@@ -14,6 +15,8 @@ data class RecommendCommand(
     val analysisId: String? = null,
     /** 로그인한 회원이면 저장한 상품으로 취향을 반영한다 */
     val memberId: String? = null,
+    /** 어떤 방인지 (어른·아이·아기). 맞지 않는 상품은 거른다 (AudiencePolicy) */
+    val roomFor: Audience = Audience.ADULT,
 ) {
     init {
         require(topN in 1..50) { "topN은 1~50 사이여야 합니다" }

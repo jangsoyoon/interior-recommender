@@ -21,6 +21,8 @@ class Product(
     val scope: String? = null,
     /** 아마존 상품 페이지의 전체 평점 수 (본문 없는 평점 포함). 모르면 0 */
     val ratingCount: Int = 0,
+    /** 누구를 위한 상품인지 (어른·아이·아기). 모르면 어른용 */
+    val audience: Audience = Audience.ADULT,
 ) {
     /**
      * 사람들이 얼마나 사서 써 봤는지. 아마존 평점 수와 우리 데이터의 리뷰 수 중 큰 값.

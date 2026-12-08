@@ -18,6 +18,9 @@ enum class ScoreKind {
 
     // 회원 취향(SPiKE) 때문에 앞으로 온 상품의 이유 표시. 점수는 0 (순서는 PersonalRanking 이 바꾼다)
     TASTE,
+
+    // 아이 방·아기 방에 맞는 전용 상품 (AudiencePolicy)
+    AUDIENCE,
 }
 
 class ScoreBreakdown(val components: List<ScoreComponent>) {
@@ -27,6 +30,9 @@ class ScoreBreakdown(val components: List<ScoreComponent>) {
     fun reasons(): List<String> = components.mapNotNull { it.reason }
 
     fun pointsOf(kind: ScoreKind): Double = components.filter { it.kind == kind }.sumOf { it.points }
+
+    /** 성분 하나를 더한다 (점수와 이유 모두) */
+    fun with(component: ScoreComponent): ScoreBreakdown = ScoreBreakdown(components + component)
 
     /** 점수는 그대로 두고 이유만 하나 더한다 */
     fun withNote(kind: ScoreKind, reason: String): ScoreBreakdown = ScoreBreakdown(components + ScoreComponent(kind, 0.0, reason))

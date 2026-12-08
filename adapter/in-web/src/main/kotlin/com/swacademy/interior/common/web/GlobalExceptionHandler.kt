@@ -26,6 +26,7 @@ class GlobalExceptionHandler {
         is RecommendationException.ProductNotFound -> problem(ErrorCode.PRODUCT_NOT_FOUND, e.message)
         is RecommendationException.NoComplementCategory -> problem(ErrorCode.NO_COMPLEMENT_CATEGORY, e.message)
         is RecommendationException.RoomNotReady -> problem(ErrorCode.ROOM_NOT_READY, e.message)
+        is RecommendationException.NoCandidates -> problem(ErrorCode.NO_CANDIDATES, e.message)
     }
 
     @ExceptionHandler(RoomAnalysisException::class)

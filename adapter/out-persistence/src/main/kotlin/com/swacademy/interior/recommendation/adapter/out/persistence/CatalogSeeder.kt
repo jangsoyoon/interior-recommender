@@ -1,5 +1,6 @@
 package com.swacademy.interior.recommendation.adapter.out.persistence
 
+import com.swacademy.interior.recommendation.domain.Audience
 import org.apache.commons.csv.CSVFormat
 import org.apache.commons.csv.CSVRecord
 import org.slf4j.LoggerFactory
@@ -84,6 +85,8 @@ class CatalogSeeder(
         ps.setTextArray(15, r["materials"])
         ps.setNullableString(16, r["price_tier"])
         ps.setNullableString(17, r["brand"])
+        // 예전 내보내기 파일에는 audience 칸이 없다 → 어른용
+        ps.setString(18, Audience.of(if (r.isMapped("audience")) r["audience"] else null).name)
     }
 
     private fun PreparedStatement.setNullableString(index: Int, value: String) =
@@ -107,15 +110,16 @@ class CatalogSeeder(
         private val UPSERT_PRODUCT = """
             insert into product (item_id, name, title, category, scope, image_url, review_count,
                                  average_rating, rating_number, recommendable,
-                                 styles, finishes, color_names, color_bases, materials, price_tier, brand)
-            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                 styles, finishes, color_names, color_bases, materials, price_tier, brand, audience)
+            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             on conflict (item_id) do update set
                 name = excluded.name, title = excluded.title, category = excluded.category,
                 scope = excluded.scope, image_url = excluded.image_url, review_count = excluded.review_count,
                 average_rating = excluded.average_rating, rating_number = excluded.rating_number,
                 recommendable = excluded.recommendable, styles = excluded.styles, finishes = excluded.finishes,
                 color_names = excluded.color_names, color_bases = excluded.color_bases,
-                materials = excluded.materials, price_tier = excluded.price_tier, brand = excluded.brand
+                materials = excluded.materials, price_tier = excluded.price_tier, brand = excluded.brand,
+                audience = excluded.audience
         """.trimIndent()
     }
 }

@@ -8,6 +8,7 @@ import com.swacademy.interior.recommendation.application.port.out.MemberLikesPor
 import com.swacademy.interior.recommendation.application.port.out.PersonalTastePort
 import com.swacademy.interior.recommendation.application.port.out.ProductRepository
 import com.swacademy.interior.recommendation.application.port.out.RoomContextPort
+import com.swacademy.interior.recommendation.domain.AudiencePolicy
 import com.swacademy.interior.recommendation.domain.RankingPolicy
 import com.swacademy.interior.recommendation.domain.RecommendationException
 import com.swacademy.interior.recommendation.domain.RecommendedItem
@@ -33,6 +34,7 @@ class RecommendForRoomService(
             ?: throw RecommendationException.RoomNotReady(command.analysisId)
 
         val candidates = productRepository.findRecommendableByCategory(command.category)
+            .filter { AudiencePolicy.allows(command.roomFor, it) }
         val hiddenGems = RankingPolicy.hiddenGemsAmong(candidates)
 
         // 공간 사진 벡터가 있으면 상품 사진과의 유사도를 카테고리 안에서 0~1로 정규화해서 쓴다
@@ -43,7 +45,7 @@ class RecommendForRoomService(
 
         val taste = tasteReorder.forMember(command.memberId)
         val ranked = candidates
-            .map { it to scoringStrategy.scoreForRoom(it, room, roomImage[it.id] ?: 0.0) }
+            .map { it to AudiencePolicy.adjust(command.roomFor, it, scoringStrategy.scoreForRoom(it, room, roomImage[it.id] ?: 0.0)) }
             .sortedWith(RankingPolicy.byCompatibility)
             .let(taste::apply)
 

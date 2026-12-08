@@ -8,6 +8,7 @@ import com.swacademy.interior.recommendation.application.port.out.MemberLikesPor
 import com.swacademy.interior.recommendation.application.port.out.PersonalTastePort
 import com.swacademy.interior.recommendation.application.port.out.ProductRepository
 import com.swacademy.interior.recommendation.application.port.out.RoomContextPort
+import com.swacademy.interior.recommendation.domain.AudiencePolicy
 import com.swacademy.interior.recommendation.domain.Category
 import com.swacademy.interior.recommendation.domain.CategoryRecommendation
 import com.swacademy.interior.recommendation.domain.PairModelKind
@@ -50,7 +51,7 @@ class RecommendCompatibleItemsService(
 
         val taste = tasteReorder.forMember(command.memberId)
         val pairModels = sortedSetOf<String>()
-        val groups = targets.mapNotNull { recommendWithin(anchor, it, command.topN, room, taste, pairModels) }
+        val groups = targets.mapNotNull { recommendWithin(anchor, it, command, room, taste, pairModels) }
         // 규칙 버전 + (쓴 경우) 어울림 모델 버전 + 취향 모델 버전. 행동 기록에 남아 버전별 성과를 나눠 볼 수 있다
         val rules = if (pairModels.isEmpty()) scoringStrategy.version
         else "${scoringStrategy.version}+pair-${pairModels.joinToString(",")}"
@@ -81,13 +82,15 @@ class RecommendCompatibleItemsService(
     private fun recommendWithin(
         anchor: Product,
         category: Category,
-        topN: Int,
+        command: RecommendCommand,
         room: RoomContext?,
         taste: TasteReorder.Session,
         pairModels: MutableSet<String>,
     ): CategoryRecommendation? {
+        val topN = command.topN
         val candidates = productRepository.findRecommendableByCategory(category)
             .filterNot { it.id == anchor.id }
+            .filter { AudiencePolicy.allows(command.roomFor, it) }
         if (candidates.isEmpty()) return null
 
         val imageSimilarity = RankingPolicy.normalizeImageSimilarity(
@@ -97,7 +100,10 @@ class RecommendCompatibleItemsService(
         val pair = pairSimilarity(anchor, candidates, pairModels)
 
         val ranked = candidates
-            .map { it to scoringStrategy.score(anchor, it, imageSimilarity[it.id] ?: 0.0, room, pair.similarity[it.id], pair.kind) }
+            .map { candidate ->
+                val breakdown = scoringStrategy.score(anchor, candidate, imageSimilarity[candidate.id] ?: 0.0, room, pair.similarity[candidate.id], pair.kind)
+                candidate to AudiencePolicy.adjust(command.roomFor, candidate, breakdown)
+            }
             .sortedWith(RankingPolicy.byCompatibility)
             .let(taste::apply)
 

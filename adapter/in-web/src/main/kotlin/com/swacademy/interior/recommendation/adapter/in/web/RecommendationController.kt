@@ -9,6 +9,7 @@ import com.swacademy.interior.recommendation.application.port.`in`.RoomRecommend
 import com.swacademy.interior.recommendation.application.port.`in`.BeddingColorSuggestion
 import com.swacademy.interior.recommendation.application.port.`in`.SuggestBeddingColorsCommand
 import com.swacademy.interior.recommendation.application.port.`in`.SuggestBeddingColorsUseCase
+import com.swacademy.interior.recommendation.domain.Audience
 import com.swacademy.interior.recommendation.domain.Category
 import com.swacademy.interior.recommendation.domain.ProductId
 import jakarta.validation.Valid
@@ -35,7 +36,9 @@ class RecommendationController(
         @Valid @RequestBody request: RecommendRequest,
     ): RecommendationResponse =
         recommendCompatibleItems
-            .recommend(RecommendCommand(ProductId(request.anchorItemId), request.topN, request.analysisId, me?.memberId))
+            .recommend(
+                RecommendCommand(ProductId(request.anchorItemId), request.topN, request.analysisId, me?.memberId, Audience.of(request.roomFor))
+            )
             .toResponse()
 
     /** 사진으로 시작: 분석된 공간에 어울리는 상품을 한 품목 안에서 (예: 이 방에 어울리는 식탁) */
@@ -45,8 +48,10 @@ class RecommendationController(
         @PathVariable analysisId: String,
         @RequestParam(defaultValue = "Tables") category: String,
         @RequestParam(defaultValue = "12") limit: Int,
+        /** adult(기본) / kids / baby */
+        @RequestParam(defaultValue = "adult") roomFor: String,
     ): RoomRecommendationResponse =
-        recommendForRoom.recommend(RecommendForRoomCommand(analysisId, Category(category), limit, me?.memberId)).toResponse()
+        recommendForRoom.recommend(RecommendForRoomCommand(analysisId, Category(category), limit, me?.memberId, Audience.of(roomFor))).toResponse()
 
     /**
      * 사진으로 시작: 이 공간에 어울리는 이불 색 (톤 맞춤 / 부드러운 대비 / 포인트) 과 색마다 그 색의 침구.

@@ -11,6 +11,8 @@ data class RecommendRequest(
     @field:Min(1) @field:Max(50) val topN: Int = 5,
     /** 공간 사진 분석 번호 (선택). 분석이 끝났으면 공간과의 어울림도 점수에 반영 */
     val analysisId: String? = null,
+    /** 어떤 방인지: adult(기본) / kids / baby. 맞지 않는 상품은 거른다 */
+    val roomFor: String? = null,
 )
 
 data class RecommendationResponse(
@@ -42,6 +44,8 @@ data class RecommendationResponse(
         val ratingCount: Int,
         /** 품목 안 가격대. 가격을 모르면 null */
         val priceTier: String?,
+        /** 누구를 위한 상품인지: ADULT / KIDS / BABY */
+        val audience: String,
     )
 }
 
@@ -72,4 +76,5 @@ fun RecommendedItem.toResponse() = RecommendationResponse.ItemResponse(
     reviewCount = product.reviewCount,
     ratingCount = product.popularity(),
     priceTier = product.attributes.priceTier?.name,
+    audience = product.audience.name,
 )

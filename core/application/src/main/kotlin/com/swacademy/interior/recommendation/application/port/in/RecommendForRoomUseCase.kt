@@ -1,5 +1,6 @@
 package com.swacademy.interior.recommendation.application.port.`in`
 
+import com.swacademy.interior.recommendation.domain.Audience
 import com.swacademy.interior.recommendation.domain.Category
 import com.swacademy.interior.recommendation.domain.RecommendedItem
 import java.util.UUID
@@ -18,6 +19,8 @@ data class RecommendForRoomCommand(
     val limit: Int = 12,
     /** 로그인한 회원이면 저장한 상품으로 취향을 반영한다 */
     val memberId: String? = null,
+    /** 어떤 방인지 (어른·아이·아기). 맞지 않는 상품은 거른다 (AudiencePolicy) */
+    val roomFor: Audience = Audience.ADULT,
 ) {
     init {
         require(limit in 1..50) { "limit은 1~50 사이여야 합니다" }

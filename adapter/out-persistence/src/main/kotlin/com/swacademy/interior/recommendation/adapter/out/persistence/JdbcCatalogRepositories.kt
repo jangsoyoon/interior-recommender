@@ -2,6 +2,7 @@ package com.swacademy.interior.recommendation.adapter.out.persistence
 
 import com.swacademy.interior.recommendation.application.port.out.ComplementCategoryRepository
 import com.swacademy.interior.recommendation.application.port.out.ProductRepository
+import com.swacademy.interior.recommendation.domain.Audience
 import com.swacademy.interior.recommendation.domain.Category
 import com.swacademy.interior.recommendation.domain.Color
 import com.swacademy.interior.recommendation.domain.PriceTier
@@ -79,6 +80,7 @@ class JdbcProductRepository(
                 imageUrl = rs.getString("image_url"),
                 scope = rs.getString("scope"),
                 ratingCount = rs.getInt("rating_number"),  // NULL이면 0
+                audience = Audience.of(rs.getString("audience")),
             )
         }
 
