@@ -17,6 +17,7 @@ class RecommendationBeans {
         val defaults = CompatibilityWeights()
         val weights = defaults.copy(
             pairModel = properties.pairModel ?: defaults.pairModel,
+            pairModelText = properties.pairModelText ?: defaults.pairModelText,
             pairModelScopes = properties.pairModelScopes ?: defaults.pairModelScopes,
             pieceTagScale = properties.pieceTagScale ?: defaults.pieceTagScale,
         )
@@ -29,7 +30,8 @@ class RecommendationBeans {
 
 /**
  * 평가 결과에 따라 자주 바꿔 볼 가중치만 설정으로 뺀다. 비워 두면 CompatibilityWeights 기본값.
- * @param pairModel 다이닝 상품 → 상품의 학습 모델(SPiKE) 어울림 비중. 0이면 끈다
+ * @param pairModel 다이닝 상품 → 상품의 학습 모델(SPiKE) 어울림 비중 (리뷰로 학습한 벡터). 0이면 끈다
+ * @param pairModelText 같은 어울림을 사진 글 투영 벡터로 매길 때의 비중
  * @param pairModelScopes 학습 모델 어울림을 쓰는 품목 묶음
  * @param pieceTagScale "+ 비슷한 상품"에서 색·마감·소재에 곱하는 배수
  * @param version 점수 규칙 버전 이름. 비우면 기본 버전 (기본값과 다른 가중치면 -custom 이 붙는다)
@@ -37,6 +39,7 @@ class RecommendationBeans {
 @ConfigurationProperties(prefix = "interior.scoring")
 data class ScoringProperties(
     val pairModel: Double? = null,
+    val pairModelText: Double? = null,
     val pairModelScopes: Set<String>? = null,
     val pieceTagScale: Double? = null,
     val version: String? = null,

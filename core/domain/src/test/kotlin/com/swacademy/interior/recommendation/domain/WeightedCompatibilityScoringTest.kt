@@ -51,4 +51,30 @@ class WeightedCompatibilityScoringTest {
 
         assertThat(breakdown.pointsOf(ScoreKind.COLOR)).isEqualTo(1.5)
     }
+
+    private fun dining(id: String) =
+        Product(ProductId(id), "p-$id", Category("Tables"), ProductAttributes(), reviewCount = 1, scope = "dining_furniture")
+
+    @Test
+    fun `학습 벡터 어울림은 10배, 사진 글 투영 어울림은 6배로 더한다`() {
+        val chair = dining("C")
+        val table = dining("T")
+
+        val learned = scoring.score(chair, table, imageSimilarity = 0.0, pairSimilarity = 0.5, pairKind = PairModelKind.LEARNED)
+        val text = scoring.score(chair, table, imageSimilarity = 0.0, pairSimilarity = 0.5, pairKind = PairModelKind.TEXT)
+
+        assertThat(learned.pointsOf(ScoreKind.PAIR_MODEL)).isEqualTo(5.0)
+        assertThat(text.pointsOf(ScoreKind.PAIR_MODEL)).isEqualTo(3.0)
+    }
+
+    @Test
+    fun `다이닝이 아닌 품목에는 어울림 모델을 더하지 않는다`() {
+        val bed = Product(ProductId("B"), "bed", Category("Beds"), ProductAttributes(), reviewCount = 1, scope = "bedroom_furniture")
+        val nightstand = Product(ProductId("N"), "ns", Category("Nightstands"), ProductAttributes(), reviewCount = 1, scope = "bedroom_furniture")
+
+        val breakdown = scoring.score(bed, nightstand, imageSimilarity = 0.0, pairSimilarity = 1.0)
+
+        assertThat(breakdown.pointsOf(ScoreKind.PAIR_MODEL)).isEqualTo(0.0)
+        assertThat(scoring.usesPairModel(bed)).isFalse()
+    }
 }

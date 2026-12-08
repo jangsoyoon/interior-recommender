@@ -17,6 +17,7 @@ import com.swacademy.interior.recommendation.application.port.`in`.RecommendComp
 import com.swacademy.interior.recommendation.application.service.RecommendCompatibleItemsService
 import com.swacademy.interior.recommendation.domain.Category
 import com.swacademy.interior.recommendation.domain.PersonalRanking
+import com.swacademy.interior.recommendation.domain.PriceTier
 import com.swacademy.interior.recommendation.domain.Product
 import com.swacademy.interior.recommendation.domain.ProductId
 import com.swacademy.interior.recommendation.domain.RecommendationException
@@ -242,6 +243,34 @@ class RecommendCompatibleItemsUseCaseTest {
 
         assertThat(result.itemsOf(CHAIRS).map { it.product.id }).containsExactly(popular.id, paired.id, unknown.id)
         assertThat(result.modelVersion).isEqualTo(WeightedCompatibilityScoring.default().version)
+    }
+
+    @Test
+    fun `기준 상품과 같은 가격대의 조합을 가격과 상관없는 조합과 따로 준다`() {
+        val table = product("T1", TABLES, priceTier = PriceTier.PREMIUM)
+        val cheap = product("C1", CHAIRS, reviewCount = 100, priceTier = PriceTier.BUDGET)
+        val samePrice = product("C2", CHAIRS, reviewCount = 50, priceTier = PriceTier.PREMIUM)
+        val unknownPrice = product("C3", CHAIRS, reviewCount = 200)
+        products.save(table, cheap, samePrice, unknownPrice)
+
+        val result = useCase.recommend(RecommendCommand(table.id))
+
+        assertThat(result.offersSamePrice()).isTrue()
+        assertThat(result.itemsOf(CHAIRS).map { it.product.id }).contains(cheap.id, samePrice.id, unknownPrice.id)
+        // 가격을 모르는 의자와 다른 가격대 의자는 같은 가격대 줄에 들어가지 않는다
+        assertThat(result.samePriceItemsOf(CHAIRS).map { it.product.id }).containsExactly(samePrice.id)
+    }
+
+    @Test
+    fun `기준 상품의 가격을 모르면 같은 가격대 조합은 비어 있다`() {
+        val table = product("T1", TABLES)
+        products.save(table, product("C1", CHAIRS, priceTier = PriceTier.PREMIUM))
+
+        val result = useCase.recommend(RecommendCommand(table.id))
+
+        assertThat(result.offersSamePrice()).isFalse()
+        assertThat(result.itemsOf(CHAIRS)).hasSize(1)
+        assertThat(result.samePriceItemsOf(CHAIRS)).isEmpty()
     }
 
     @Test

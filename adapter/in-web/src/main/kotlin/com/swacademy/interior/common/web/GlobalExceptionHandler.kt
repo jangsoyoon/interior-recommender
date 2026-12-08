@@ -2,6 +2,7 @@ package com.swacademy.interior.common.web
 
 import com.swacademy.interior.analysis.domain.RoomAnalysisException
 import com.swacademy.interior.board.domain.BoardException
+import com.swacademy.interior.member.adapter.`in`.web.AppLoginException
 import com.swacademy.interior.member.domain.MemberException
 import com.swacademy.interior.recommendation.domain.RecommendationException
 import org.slf4j.LoggerFactory
@@ -38,6 +39,12 @@ class GlobalExceptionHandler {
         is MemberException.NotFound -> problem(ErrorCode.MEMBER_NOT_FOUND, e.message)
         is MemberException.Withdrawn -> problem(ErrorCode.MEMBER_WITHDRAWN, e.message)
         is MemberException.CannotFollowSelf -> problem(ErrorCode.MEMBER_CANNOT_FOLLOW_SELF, e.message)
+    }
+
+    @ExceptionHandler(AppLoginException::class)
+    fun handleAppLogin(e: AppLoginException): ProblemDetail = when (e) {
+        is AppLoginException.InvalidToken -> problem(ErrorCode.AUTH_INVALID_TOKEN, null)  // 제공자 응답 내용은 내려보내지 않는다
+        is AppLoginException.ProviderDisabled -> problem(ErrorCode.AUTH_PROVIDER_DISABLED, e.message)
     }
 
     @ExceptionHandler(BoardException::class)

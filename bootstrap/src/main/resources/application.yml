@@ -50,7 +50,8 @@ interior:
     text-dirs: ${INTERIOR_SPIKE_TEXT_DIRS:}
   scoring:
     # 비워 두면 코드 기본값 (CompatibilityWeights). 바꾸면 version 도 새 이름으로 주는 게 좋다
-    # pair-model: 6.0               # 다이닝 상품 → 상품 학습 모델 어울림. 0이면 끔
+    # pair-model: 10.0              # 다이닝 상품 → 상품 학습 모델 어울림 (리뷰로 학습한 벡터). 0이면 끔
+    # pair-model-text: 6.0          # 같은 어울림을 사진 글 투영 벡터로 매길 때 (새 상품)
     # pair-model-scopes: dining_furniture,tableware,table_linens
     # piece-tag-scale: 0.1          # + 비슷한 상품의 색·마감·소재 배수
     version: ${INTERIOR_SCORING_VERSION:}
@@ -61,6 +62,12 @@ interior:
     # 워커·배치가 /internal API를 부를 때 X-Internal-Token 헤더로 보내는 값. 비우면 /internal 은 모두 거절
     # 값은 환경 변수로만 넣는다 (저장소에 커밋 금지). 파이썬 쪽 interior-data/.env 에도 같은 값
     token: ${INTERIOR_INTERNAL_TOKEN:}
+  app-login:
+    # 앱(Flutter) 로그인: 앱이 카카오·구글 SDK로 받은 토큰을 서버가 제공자에게 확인한다. 비우면 그 로그인은 꺼진다
+    # 카카오: 내 애플리케이션 > 앱 설정 > 앱 ID (숫자). 앱 키가 아니라 앱 ID
+    kakao-app-id: ${INTERIOR_KAKAO_APP_ID:}
+    # 구글: 앱이 ID 토큰을 받을 때 쓰는 클라이언트 ID들 (보통 웹 클라이언트 ID = serverClientId). 쉼표로 여러 개
+    google-client-ids: ${INTERIOR_GOOGLE_CLIENT_IDS:}
 
 management:
   endpoints:

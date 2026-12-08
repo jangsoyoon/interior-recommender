@@ -31,6 +31,12 @@ class Product(
 
     fun belongsTo(category: Category): Boolean = this.category == category
 
+    /**
+     * 같은 가격대인지. 가격대는 품목 안에서 4등분한 값이라, 품목이 달라도 "그 품목에서 비슷한 급"이라는 뜻이다
+     * (상위 25% 침대 → 협탁도 협탁 중 상위 25%). 어느 한쪽이라도 가격을 모르면 false
+     */
+    fun isInSamePriceTierAs(other: Product): Boolean = attributes.priceDistanceTo(other.attributes) == 0
+
     /** 이름에 검색어가 들어 있는지 (대소문자 무시) */
     fun matchesKeyword(keyword: String): Boolean = name.contains(keyword, ignoreCase = true)
 

@@ -19,9 +19,15 @@ data class RecommendationResponse(
     val modelVersion: String,
     val anchor: ProductSummaryResponse,
     val roomApplied: Boolean,
+    /** 기준 상품의 가격대 (BUDGET·MID_RANGE·PREMIUM·LUXURY, 품목 안 4등분). 모르면 null → 같은 가격대 조합 없음 */
+    val anchorPriceTier: String?,
     val groups: List<GroupResponse>,
 ) {
-    data class GroupResponse(val category: String, val items: List<ItemResponse>)
+    /**
+     * @param items 가격과 상관없이 어울리는 순서
+     * @param samePriceItems 기준 상품과 같은 가격대 안에서만 고른 줄 (anchorPriceTier 가 null 이면 비어 있다)
+     */
+    data class GroupResponse(val category: String, val items: List<ItemResponse>, val samePriceItems: List<ItemResponse>)
     data class ItemResponse(
         val itemId: String,
         val name: String,
@@ -34,6 +40,8 @@ data class RecommendationResponse(
         val reviewCount: Int,
         /** 아마존 전체 평점 수. 화면은 이 값을 보여 준다 (리뷰 수는 우리 데이터에 남은 본문 리뷰만이라 인기를 줄여 보임) */
         val ratingCount: Int,
+        /** 품목 안 가격대. 가격을 모르면 null */
+        val priceTier: String?,
     )
 }
 
@@ -43,8 +51,13 @@ fun Recommendation.toResponse() = RecommendationResponse(
     modelVersion = modelVersion,
     anchor = anchor.toSummary(),
     roomApplied = roomApplied,
+    anchorPriceTier = anchor.attributes.priceTier?.name,
     groups = groups.map { group ->
-        RecommendationResponse.GroupResponse(group.category.name, group.items.map { it.toResponse() })
+        RecommendationResponse.GroupResponse(
+            category = group.category.name,
+            items = group.items.map { it.toResponse() },
+            samePriceItems = group.samePriceItems.map { it.toResponse() },
+        )
     },
 )
 
@@ -58,4 +71,5 @@ fun RecommendedItem.toResponse() = RecommendationResponse.ItemResponse(
     hiddenGem = hiddenGem,
     reviewCount = product.reviewCount,
     ratingCount = product.popularity(),
+    priceTier = product.attributes.priceTier?.name,
 )

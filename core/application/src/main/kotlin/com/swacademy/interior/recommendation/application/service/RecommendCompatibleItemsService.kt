@@ -10,6 +10,7 @@ import com.swacademy.interior.recommendation.application.port.out.ProductReposit
 import com.swacademy.interior.recommendation.application.port.out.RoomContextPort
 import com.swacademy.interior.recommendation.domain.Category
 import com.swacademy.interior.recommendation.domain.CategoryRecommendation
+import com.swacademy.interior.recommendation.domain.PairModelKind
 import com.swacademy.interior.recommendation.domain.Product
 import com.swacademy.interior.recommendation.domain.ProductId
 import com.swacademy.interior.recommendation.domain.RankingPolicy
@@ -17,6 +18,7 @@ import com.swacademy.interior.recommendation.domain.Recommendation
 import com.swacademy.interior.recommendation.domain.RecommendationException
 import com.swacademy.interior.recommendation.domain.RecommendedItem
 import com.swacademy.interior.recommendation.domain.RoomContext
+import com.swacademy.interior.recommendation.domain.ScoreBreakdown
 import com.swacademy.interior.recommendation.domain.ScoringStrategy
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -55,18 +57,27 @@ class RecommendCompatibleItemsService(
         return Recommendation(anchor, groups, roomApplied = room != null, modelVersion = taste.versionOf(rules))
     }
 
-    /** 학습 모델 어울림 (후보 품목 안 0~1, 벡터 없는 후보는 중립). 쓰지 않는 기준 상품·품목이면 빈 맵 */
-    private fun pairSimilarity(anchor: Product, candidates: List<Product>, usedModels: MutableSet<String>): Map<ProductId, Double> {
-        if (!scoringStrategy.usesPairModel(anchor) || !personalTaste.isEnabled()) return emptyMap()
+    /** 학습 모델 어울림 (후보 품목 안 0~1, 벡터 없는 후보는 중립)과 벡터 종류. 쓰지 않는 기준 상품·품목이면 빈 맵 */
+    private fun pairSimilarity(anchor: Product, candidates: List<Product>, usedModels: MutableSet<String>): PairSignal {
+        if (!scoringStrategy.usesPairModel(anchor) || !personalTaste.isEnabled()) return PairSignal.NONE
         val ids = candidates.map { it.id }
         val result = personalTaste.pairScores(anchor.id, ids)
-        if (result.isEmpty()) return emptyMap()
+        if (result.isEmpty()) return PairSignal.NONE
         val normalized = RankingPolicy.normalizePairSimilarity(result.scores, ids)
         if (normalized.isNotEmpty()) usedModels += result.modelVersions
-        return normalized
+        return PairSignal(normalized, result.pairKind)
     }
 
-    /** 카테고리 하나 안에서: 후보 → 이미지 유사도 정규화 → 어울림 점수(+ 공간, + 다이닝이면 학습 모델 어울림) → 정렬 → 취향으로 다듬기 → 상위 topN */
+    private class PairSignal(val similarity: Map<ProductId, Double>, val kind: PairModelKind) {
+        companion object {
+            val NONE = PairSignal(emptyMap(), PairModelKind.LEARNED)
+        }
+    }
+
+    /**
+     * 카테고리 하나 안에서: 후보 → 이미지 유사도 정규화 → 어울림 점수(+ 공간, + 다이닝이면 학습 모델 어울림) → 정렬 → 취향으로 다듬기 → 상위 topN.
+     * 같은 순위에서 기준 상품과 같은 가격대만 남긴 줄도 같이 만든다 (가격과 상관없는 조합 / 비슷한 급의 조합)
+     */
     private fun recommendWithin(
         anchor: Product,
         category: Category,
@@ -86,15 +97,20 @@ class RecommendCompatibleItemsService(
         val pair = pairSimilarity(anchor, candidates, pairModels)
 
         val ranked = candidates
-            .map { it to scoringStrategy.score(anchor, it, imageSimilarity[it.id] ?: 0.0, room, pair[it.id]) }
+            .map { it to scoringStrategy.score(anchor, it, imageSimilarity[it.id] ?: 0.0, room, pair.similarity[it.id], pair.kind) }
             .sortedWith(RankingPolicy.byCompatibility)
             .let(taste::apply)
 
         // 줄 구성: 같은 상품 변형은 하나만, 같은 브랜드 최대 2개, 숨은 상품 최대 2개(90% 여유)
-        val row = RankingPolicy.composeRow(ranked, topN, hiddenGems, score = { it.second.total() }) { it.first }
-        val badges = RankingPolicy.hiddenGemBadges(row.map { it.first }, hiddenGems)
-        val items = row.map { (product, breakdown) -> RecommendedItem(product, breakdown, product.id in badges) }
+        fun compose(pool: List<Pair<Product, ScoreBreakdown>>): List<RecommendedItem> {
+            val row = RankingPolicy.composeRow(pool, topN, hiddenGems, score = { it.second.total() }) { it.first }
+            val badges = RankingPolicy.hiddenGemBadges(row.map { it.first }, hiddenGems)
+            return row.map { (product, breakdown) -> RecommendedItem(product, breakdown, product.id in badges) }
+        }
 
-        return CategoryRecommendation(category, items)
+        val samePrice = if (anchor.attributes.priceTier == null) emptyList()
+        else compose(ranked.filter { (candidate, _) -> anchor.isInSamePriceTierAs(candidate) })
+
+        return CategoryRecommendation(category, compose(ranked), samePrice)
     }
 }

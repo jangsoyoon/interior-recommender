@@ -8,9 +8,14 @@ class RecommendedItem(
     val hiddenGem: Boolean,
 )
 
+/**
+ * @param items 가격과 상관없이 어울리는 순서
+ * @param samePriceItems 기준 상품과 같은 가격대 안에서만 고른 줄 (기준 상품 가격을 모르면 비어 있다)
+ */
 class CategoryRecommendation(
     val category: Category,
     val items: List<RecommendedItem>,
+    val samePriceItems: List<RecommendedItem> = emptyList(),
 )
 
 class Recommendation(
@@ -25,4 +30,10 @@ class Recommendation(
 ) {
     fun itemsOf(category: Category): List<RecommendedItem> =
         groups.firstOrNull { it.category == category }?.items.orEmpty()
+
+    fun samePriceItemsOf(category: Category): List<RecommendedItem> =
+        groups.firstOrNull { it.category == category }?.samePriceItems.orEmpty()
+
+    /** 같은 가격대 조합을 만들 수 있는지 (기준 상품의 가격대를 알 때만) */
+    fun offersSamePrice(): Boolean = anchor.attributes.priceTier != null
 }

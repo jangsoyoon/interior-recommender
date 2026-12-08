@@ -1,5 +1,6 @@
 package com.swacademy.interior.recommendation.application.port.out
 
+import com.swacademy.interior.recommendation.domain.PairModelKind
 import com.swacademy.interior.recommendation.domain.ProductId
 
 /**
@@ -30,10 +31,14 @@ interface PersonalTastePort {
     fun pairScores(anchorId: ProductId, candidateIds: List<ProductId>): TasteScores
 }
 
-/** 후보별 취향 점수와, 점수를 매긴 모델 버전 (응답·행동 기록에 남긴다) */
+/**
+ * 후보별 취향 점수와, 점수를 매긴 모델 버전 (응답·행동 기록에 남긴다)
+ * @param pairKind pairScores 일 때 어떤 벡터로 매겼는지 (학습 벡터 / 사진 글 투영). 어울림 비중이 다르다
+ */
 class TasteScores(
     val scores: Map<ProductId, Double>,
     val modelVersions: Set<String>,
+    val pairKind: PairModelKind = PairModelKind.LEARNED,
 ) {
     fun isEmpty(): Boolean = scores.isEmpty()
 

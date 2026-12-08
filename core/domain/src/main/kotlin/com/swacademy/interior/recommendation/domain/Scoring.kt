@@ -32,6 +32,13 @@ class ScoreBreakdown(val components: List<ScoreComponent>) {
     fun withNote(kind: ScoreKind, reason: String): ScoreBreakdown = ScoreBreakdown(components + ScoreComponent(kind, 0.0, reason))
 }
 
+/**
+ * 기준 상품 ↔ 후보 어울림 벡터의 종류. 평가에서 맞는 비중이 달라 따로 둔다.
+ *  - LEARNED: 리뷰·구매로 학습한 상품 벡터 (학습 때 본 상품만 있다)
+ *  - TEXT: 상품 사진으로 쓴 글을 학습 공간에 투영한 벡터 (처음 보는 상품도 만들 수 있다)
+ */
+enum class PairModelKind { LEARNED, TEXT }
+
 /** 어울림 점수 전략. 가중치나 규칙을 바꿀 때 이 구현만 교체한다. */
 interface ScoringStrategy {
     /** 이 규칙의 버전. 추천 응답과 행동 기록에 남겨서 버전별 성과를 비교한다 */
@@ -44,6 +51,7 @@ interface ScoringStrategy {
      * @param imageSimilarity 후보 카테고리 안에서 0~1로 정규화된 기준 상품과의 이미지 유사도
      * @param room 사용자 공간 속성. 없으면 기준 상품과의 어울림만 본다
      * @param pairSimilarity 후보 카테고리 안에서 0~1로 정규화된 학습 모델 어울림 (안 쓰면 null)
+     * @param pairKind pairSimilarity 를 어떤 벡터로 매겼는지 (종류마다 비중이 다르다)
      */
     fun score(
         anchor: Product,
@@ -51,6 +59,7 @@ interface ScoringStrategy {
         imageSimilarity: Double,
         room: RoomContext? = null,
         pairSimilarity: Double? = null,
+        pairKind: PairModelKind = PairModelKind.LEARNED,
     ): ScoreBreakdown
 
     /**
@@ -119,12 +128,19 @@ data class CompatibilityWeights(
     val roomPiece: Double = 2.0,
     /**
      * 학습 모델(SPiKE) 상품 벡터의 어울림 (기준 상품 ↔ 후보 코사인, 후보 품목 안 0~1). 기준 상품이 있는 추천에서만.
-     * 중간 평가 (2026-12-04, 데이터 세션):
-     *  - 다이닝 상품 → 상품 (사람 라벨 20과제): 서비스 0.793 → ×6 0.829, +0.036 (95% 구간 +0.013 ~ +0.063). 식탁 → 의자 0.83 → 0.93
-     *  - 방 꾸미기 상품 → 상품 (Claude 대리 라벨 28과제): ×3/6/10 모두 +0.005 이하, 구간이 0을 포함 → 켜지 않음
-     *  - 공간 사진 기준(침실·책상): 효과 0 → 공간만 보는 흐름에는 쓰지 않음
+     * 다이닝 상품 → 상품 평가 (2026-12-07, 사람 라벨 45과제, 서비스만 0.790):
+     *  - 리뷰로 학습한 벡터: ×6 +0.023, ×10 +0.043 → 10
+     *  - 의자 → 식탁 (9과제): 서비스 0.825, ×6 0.810, ×10 0.808 → ×10으로 올려도 더 내려가지 않음
+     *  - 방 꾸미기 상품 → 상품 (Claude 대리 라벨 28과제): ×3/6/10 모두 +0.005 이하 → 켜지 않음
+     *  - 공간 사진 기준(침실·책상), 방 사진으로 만든 사용자 벡터: 효과 없음 → 공간만 보는 흐름에는 쓰지 않음
      */
-    val pairModel: Double = 6.0,
+    val pairModel: Double = 10.0,
+    /**
+     * 사진 글 투영 벡터의 어울림 (학습 벡터가 없는 새 상품이 많을 때 SpikeTasteAdapter 가 대신 고른다).
+     * 같은 45과제, 3회 생성 평균: ×6 +0.022 (95% 구간 +0.004 ~ +0.039), ×10 +0.023 (구간 아래 끝 0) → 6
+     *  - 학습에서 뺀 200개(처음 보는 상품)로도 ×6 +0.025, 태그 글보다 +0.039. 의자 → 식탁 0.83 (내려가지 않음)
+     */
+    val pairModelText: Double = 6.0,
     /** 학습 모델 어울림을 쓰는 품목 묶음. 기준 상품과 후보가 모두 여기 속할 때만 (효과를 확인한 다이닝) */
     val pairModelScopes: Set<String> = setOf("dining_furniture", "tableware", "table_linens"),
     /**
@@ -135,8 +151,13 @@ data class CompatibilityWeights(
 ) {
     fun roomScaleFor(scope: String?): Double = scope?.let { roomScaleByScope[it] } ?: defaultRoomScale
 
-    fun pairModelWeightFor(anchorScope: String?, candidateScope: String?): Double =
-        if (anchorScope in pairModelScopes && candidateScope in pairModelScopes) pairModel else 0.0
+    fun pairModelWeightFor(anchorScope: String?, candidateScope: String?, kind: PairModelKind = PairModelKind.LEARNED): Double {
+        if (anchorScope !in pairModelScopes || candidateScope !in pairModelScopes) return 0.0
+        return when (kind) {
+            PairModelKind.LEARNED -> pairModel
+            PairModelKind.TEXT -> pairModelText
+        }
+    }
 }
 
 class WeightedCompatibilityScoring(
@@ -145,7 +166,7 @@ class WeightedCompatibilityScoring(
 ) : ScoringStrategy {
 
     override fun usesPairModel(anchor: Product): Boolean =
-        weights.pairModel > 0.0 && anchor.scope in weights.pairModelScopes
+        (weights.pairModel > 0.0 || weights.pairModelText > 0.0) && anchor.scope in weights.pairModelScopes
 
     override fun score(
         anchor: Product,
@@ -153,6 +174,7 @@ class WeightedCompatibilityScoring(
         imageSimilarity: Double,
         room: RoomContext?,
         pairSimilarity: Double?,
+        pairKind: PairModelKind,
     ): ScoreBreakdown {
         val a = anchor.attributes
         val c = candidate.attributes
@@ -176,7 +198,7 @@ class WeightedCompatibilityScoring(
                 add(ScoreComponent(ScoreKind.IMAGE, weights.image * imageSimilarity, "이미지 유사 %.2f".format(imageSimilarity)))
             }
             room?.let { addAll(roomComponents(it, c, weights.roomScaleFor(candidate.scope))) }
-            val pairWeight = weights.pairModelWeightFor(anchor.scope, candidate.scope)
+            val pairWeight = weights.pairModelWeightFor(anchor.scope, candidate.scope, pairKind)
             if (pairWeight > 0.0 && pairSimilarity != null && pairSimilarity > 0.0) {
                 add(ScoreComponent(ScoreKind.PAIR_MODEL, pairWeight * pairSimilarity, "함께 고르는 조합 %.2f".format(pairSimilarity)))
             }
@@ -284,7 +306,7 @@ class WeightedCompatibilityScoring(
 
     companion object {
         /** 가중치를 바꾸면 버전도 바꾼다 (행동 기록에서 버전별 성과를 나눠 본다) */
-        const val VERSION = "rules-20261204-pair6"
+        const val VERSION = "rules-20261207-pair10-text6"
 
         fun default() = WeightedCompatibilityScoring()
     }

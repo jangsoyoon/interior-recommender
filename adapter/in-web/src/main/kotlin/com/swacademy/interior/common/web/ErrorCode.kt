@@ -23,6 +23,9 @@ enum class ErrorCode(val code: String, val status: HttpStatus, val title: String
     MEMBER_WITHDRAWN("MEM-410-001", HttpStatus.GONE, "탈퇴한 회원입니다"),
     MEMBER_CANNOT_FOLLOW_SELF("MEM-400-001", HttpStatus.BAD_REQUEST, "자기 자신은 팔로우할 수 없습니다"),
 
+    AUTH_INVALID_TOKEN("AUTH-401-001", HttpStatus.UNAUTHORIZED, "로그인 정보를 확인할 수 없습니다"),
+    AUTH_PROVIDER_DISABLED("AUTH-404-001", HttpStatus.NOT_FOUND, "지금은 쓸 수 없는 로그인 방법입니다"),
+
     BOARD_NOT_FOUND("BRD-404-001", HttpStatus.NOT_FOUND, "보드를 찾을 수 없습니다"),
     BOARD_PRODUCT_NOT_FOUND("BRD-404-002", HttpStatus.NOT_FOUND, "상품을 찾을 수 없습니다"),
     BOARD_NOT_OWNER("BRD-403-001", HttpStatus.FORBIDDEN, "내 보드만 바꿀 수 있습니다"),

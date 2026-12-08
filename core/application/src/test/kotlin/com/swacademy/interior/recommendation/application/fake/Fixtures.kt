@@ -2,6 +2,7 @@ package com.swacademy.interior.recommendation.application.fake
 
 import com.swacademy.interior.recommendation.domain.Category
 import com.swacademy.interior.recommendation.domain.Color
+import com.swacademy.interior.recommendation.domain.PriceTier
 import com.swacademy.interior.recommendation.domain.Product
 import com.swacademy.interior.recommendation.domain.ProductAttributes
 import com.swacademy.interior.recommendation.domain.ProductId
@@ -21,11 +22,12 @@ fun product(
     reviewCount: Int = 1,
     brand: String? = null,
     scope: String? = null,
+    priceTier: PriceTier? = null,
 ) = Product(
     id = ProductId(id),
     name = "product-$id",
     category = category,
-    attributes = ProductAttributes(styles = styles, colors = colors, materials = setOf("Wood"), brand = brand),
+    attributes = ProductAttributes(styles = styles, colors = colors, materials = setOf("Wood"), brand = brand, priceTier = priceTier),
     reviewCount = reviewCount,
     scope = scope,
 )

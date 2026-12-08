@@ -12,5 +12,9 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-security")
     implementation("org.springframework.boot:spring-boot-starter-security-oauth2-client")
     implementation("tools.jackson.module:jackson-module-kotlin")
+    // 앱은 쿠키 대신 X-Auth-Token 헤더로 세션을 보낸다 (SessionIdConfig). 세션 저장소(Redis)는 bootstrap 이 붙인다
+    implementation("org.springframework.session:spring-session-core")
+    // 앱 구글 로그인: ID 토큰(JWT) 서명을 구글 공개키로 확인 (NimbusJwtDecoder)
+    implementation("org.springframework.security:spring-security-oauth2-jose")
     testImplementation("org.springframework.boot:spring-boot-starter-test")
 }

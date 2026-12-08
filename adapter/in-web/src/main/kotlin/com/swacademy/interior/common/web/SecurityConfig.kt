@@ -11,6 +11,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.http.HttpStatus
+import org.springframework.security.config.Customizer
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
 import org.springframework.security.config.annotation.web.builders.HttpSecurity
 import org.springframework.security.core.authority.SimpleGrantedAuthority
@@ -26,6 +27,7 @@ import org.springframework.security.web.csrf.CookieCsrfTokenRepository
 import org.springframework.security.web.csrf.CsrfFilter
 import org.springframework.security.web.csrf.CsrfToken
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler
+import org.springframework.security.web.util.matcher.RequestMatcher
 import org.springframework.web.filter.OncePerRequestFilter
 import java.security.MessageDigest
 
@@ -36,7 +38,8 @@ import java.security.MessageDigest
  *  - 나머지           : 로그인 없이 사용 (추천·분석·검색은 써 보게 두고, 저장할 때 로그인을 권한다)
  *
  * 로그인: 카카오·구글 간편 로그인(OAuth2). 'oauth' 프로필로 클라이언트 설정을 넣었을 때만 켜진다.
- * CSRF: 화면이 같은 서버에서 나가므로 쿠키(XSRF-TOKEN) → 헤더(X-XSRF-TOKEN) 방식.
+ * 세션 전달: 웹은 쿠키, 앱은 X-Auth-Token 헤더 (SessionIdConfig). 앱 로그인은 /api/v1/auth 아래 (AppLoginController)
+ * CSRF: 화면이 같은 서버에서 나가므로 쿠키(XSRF-TOKEN) → 헤더(X-XSRF-TOKEN) 방식. 앱 요청과 로그인 API는 제외.
  *       행동 기록(/api/v1/events)은 페이지를 닫을 때 sendBeacon(헤더 불가)으로도 보내서 제외한다 (기록만 하는 API)
  * 인증이 없을 때는 로그인 페이지로 보내지 않고 401을 준다 (화면이 판단해서 로그인 버튼을 띄운다)
  */
@@ -62,9 +65,12 @@ class SecurityConfig {
         http.csrf {
             it.csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())
                 .csrfTokenRequestHandler(CsrfTokenRequestAttributeHandler())
-                .ignoringRequestMatchers("/internal/**", "/api/v1/events")
+                .ignoringRequestMatchers("/internal/**", "/api/v1/events", "/api/v1/auth/**")
+                // 앱(X-Auth-Token 헤더)은 쿠키를 쓰지 않아서, 다른 사이트가 사용자 몰래 요청을 보내는 CSRF가 성립하지 않는다
+                .ignoringRequestMatchers(RequestMatcher { HeaderOrCookieSessionIdResolver.isApp(it) })
         }
         http.addFilterAfter(CsrfCookieFilter(), CsrfFilter::class.java)
+        http.cors(Customizer.withDefaults())  // CorsConfig 의 허용 출처 (기본은 없음)
 
         http.exceptionHandling { it.authenticationEntryPoint(HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)) }
         http.logout {

@@ -2,6 +2,7 @@ package com.swacademy.interior.recommendation.adapter.out.embedding
 
 import com.swacademy.interior.recommendation.application.port.out.PersonalTastePort
 import com.swacademy.interior.recommendation.application.port.out.TasteScores
+import com.swacademy.interior.recommendation.domain.PairModelKind
 import com.swacademy.interior.recommendation.domain.ProductId
 import org.slf4j.LoggerFactory
 import org.springframework.boot.context.properties.ConfigurationProperties
@@ -119,7 +120,8 @@ class SpikeTasteAdapter(
         val (model, scores) = results.firstOrNull { (m, s) -> m.kind == Kind.LEARNED && s.size >= enough }
             ?: results.firstOrNull { (m, s) -> m.kind == Kind.TEXT && s.size >= enough }
             ?: results.maxBy { it.second.size }
-        return TasteScores(scores, setOf(model.version))
+        val pairKind = if (model.kind == Kind.TEXT) PairModelKind.TEXT else PairModelKind.LEARNED
+        return TasteScores(scores, setOf(model.version), pairKind)
     }
 
     // manifest 는 몇 개 값만 읽으면 돼서 JSON 라이브러리 없이 꺼낸다
