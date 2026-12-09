@@ -11,15 +11,18 @@ import com.swacademy.interior.recommendation.application.fake.TABLES
 import com.swacademy.interior.recommendation.application.fake.product
 import com.swacademy.interior.recommendation.application.port.`in`.RecommendRoomSetCommand
 import com.swacademy.interior.recommendation.application.port.`in`.RecommendRoomSetUseCase
+import com.swacademy.interior.recommendation.application.service.FindSimilarProductsService
 import com.swacademy.interior.recommendation.application.service.RecommendCompatibleItemsService
 import com.swacademy.interior.recommendation.application.service.RecommendForRoomService
 import com.swacademy.interior.recommendation.application.service.RoomSetService
 import com.swacademy.interior.recommendation.domain.Audience
 import com.swacademy.interior.recommendation.domain.Category
+import com.swacademy.interior.recommendation.domain.PieceSource
 import com.swacademy.interior.recommendation.domain.PriceTier
 import com.swacademy.interior.recommendation.domain.RecommendationException
 import com.swacademy.interior.recommendation.domain.RoomContext
 import com.swacademy.interior.recommendation.domain.RoomPiece
+import com.swacademy.interior.recommendation.domain.ScoreKind
 import com.swacademy.interior.recommendation.domain.WeightedCompatibilityScoring
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -48,6 +51,7 @@ class RecommendRoomSetUseCaseTest {
         complements,
         RecommendForRoomService(products, rooms, images, scoring, likes, taste),
         RecommendCompatibleItemsService(products, complements, images, rooms, scoring, likes, taste),
+        FindSimilarProductsService(products, images, scoring),
     )
 
     /** 팜하우스 다이닝 사진. 팜하우스 식탁(PREMIUM)이 중심이 되고, 의자는 사진이 더 비슷한 싼 의자와 같은 가격대 의자가 있다 */
@@ -139,6 +143,7 @@ class RecommendRoomSetUseCaseTest {
             FakeComplementCategoryRepository(bedroom),
             RecommendForRoomService(products, rooms, images, scoring, likes, taste),
             RecommendCompatibleItemsService(products, FakeComplementCategoryRepository(bedroom), images, rooms, scoring, likes, taste),
+            FindSimilarProductsService(products, images, scoring),
         )
         val premium = PriceTier.PREMIUM
         products.save(
@@ -158,6 +163,101 @@ class RecommendRoomSetUseCaseTest {
         assertThat(set.anyPrice.count { it.category == comforters || it.category == duvets }).isEqualTo(1)
         assertThat(set.more.map { it.category }).contains(rugs)
         assertThat(set.samePrice.map { it.category }).containsExactlyElementsOf(set.anyPrice.map { it.category })
+    }
+
+    private val curtains = Category("Curtains")
+    private val bookcases = Category("Bookcases")
+
+    /**
+     * 지금 방은 식탁 하나. 추구미 사진에는 침대·커튼·책장이 있다.
+     * 품목 짝 목록: 침대 → 협탁·러그 (커튼·책장은 없다). 세트는 짝 목록과 상관없이 추구미 속 가구로만 만든다.
+     * 추구미 커튼을 잘라낸 사진과는 리뷰가 적은 시어 커튼이 훨씬 비슷하다
+     */
+    private fun diningRoomWithBedroomMood(): RecommendRoomSetUseCase {
+        val pairs = mapOf(TABLES to listOf(CHAIRS), beds to listOf(nightstands, rugs))
+        val plain = product("CU-plain", curtains, reviewCount = 500)
+        val sheer = product("CU-sheer", curtains, reviewCount = 10)
+        products.save(
+            product("T1", TABLES), product("C1", CHAIRS),
+            product("B1", beds), product("N1", nightstands), product("R1", rugs),
+            plain, sheer, product("BC1", bookcases),
+        )
+        images.registerRoomSimilarity(sheer, 0.95)
+        images.registerRoomSimilarity(plain, 0.10)
+        rooms.completed(
+            "room-mood",
+            RoomContext(
+                pieces = listOf(
+                    RoomPiece(TABLES),
+                    RoomPiece(beds, source = PieceSource.MOOD),
+                    RoomPiece(curtains, source = PieceSource.MOOD, image = FloatArray(4)),
+                    RoomPiece(bookcases, source = PieceSource.MOOD),
+                ),
+            ),
+        )
+        return RoomSetService(
+            rooms,
+            FakeComplementCategoryRepository(pairs),
+            RecommendForRoomService(products, rooms, images, scoring, likes, taste),
+            RecommendCompatibleItemsService(products, FakeComplementCategoryRepository(pairs), images, rooms, scoring, likes, taste),
+            FindSimilarProductsService(products, images, scoring),
+        )
+    }
+
+    @Test
+    fun `추구미 사진이 있으면 고르지 않아도 추구미 속 가구들로만 세트를 만든다`() {
+        val useCase = diningRoomWithBedroomMood()
+
+        val set = useCase.recommend(RecommendRoomSetCommand("room-mood"))
+
+        // 침대가 우선순위가 가장 높아 중심. 나머지는 추구미 사진 속 순서대로, 짝 목록의 협탁·러그는 넣지 않는다
+        assertThat(set.center.product.id.value).isEqualTo("B1")
+        assertThat(set.anyPrice.map { it.category }).containsExactly(curtains, bookcases)
+        assertThat(set.more).isEmpty()
+    }
+
+    @Test
+    fun `고른 가구만으로 세트를 만든다`() {
+        val useCase = diningRoomWithBedroomMood()
+
+        val set = useCase.recommend(RecommendRoomSetCommand("room-mood", fromMood = setOf(bookcases, beds)))
+
+        assertThat(set.center.product.category).isEqualTo(beds)
+        assertThat(set.anyPrice.map { it.category }).containsExactly(bookcases)
+        assertThat(set.more).isEmpty()
+    }
+
+    @Test
+    fun `세트 속 가구는 중심 가구와 어울리면서 추구미 사진 속 그 가구와 닮은 것이 앞선다`() {
+        val useCase = diningRoomWithBedroomMood()
+
+        val set = useCase.recommend(RecommendRoomSetCommand("room-mood", fromMood = setOf(beds, curtains)))
+
+        val curtain = set.anyPrice.single()
+        assertThat(curtain.pick.product.id.value).isEqualTo("CU-sheer")
+        assertThat(curtain.pick.breakdown.pointsOf(ScoreKind.MOOD_PIECE)).isPositive()
+        assertThat(curtain.alternatives.map { it.product.id.value }).containsExactly("CU-plain")
+    }
+
+    @Test
+    fun `하나만 고르면 추구미 사진 속 그 가구와 비슷한 상품 하나가 세트다`() {
+        val useCase = diningRoomWithBedroomMood()
+
+        val set = useCase.recommend(RecommendRoomSetCommand("room-mood", fromMood = setOf(curtains)))
+
+        assertThat(set.center.product.id.value).isEqualTo("CU-sheer")
+        assertThat(set.centerAlternatives.map { it.product.id.value }).containsExactly("CU-plain")
+        assertThat(set.anyPrice).isEmpty()
+    }
+
+    @Test
+    fun `추구미 사진이 없으면 지금 방 가구를 중심으로 품목 짝 목록대로 붙인다`() {
+        farmhouseDining()
+
+        val set = useCase.recommend(RecommendRoomSetCommand("room-1"))
+
+        assertThat(set.center.product.category).isEqualTo(TABLES)
+        assertThat(set.anyPrice.map { it.category }).containsExactly(CHAIRS)
     }
 
     /** 침실 사진. 어른용 협탁과, 점수는 같고 리뷰가 더 많은 아기방 협탁이 있다 */

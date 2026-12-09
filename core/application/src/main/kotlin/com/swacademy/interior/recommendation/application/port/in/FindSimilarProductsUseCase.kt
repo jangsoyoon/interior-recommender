@@ -1,5 +1,6 @@
 package com.swacademy.interior.recommendation.application.port.`in`
 
+import com.swacademy.interior.recommendation.domain.Audience
 import com.swacademy.interior.recommendation.domain.Category
 import com.swacademy.interior.recommendation.domain.RecommendedItem
 import com.swacademy.interior.recommendation.domain.RoomPiece
@@ -19,6 +20,8 @@ class FindSimilarCommand(
     /** 가구 위치를 잘라 만든 CLIP 벡터 (상품 이미지 임베딩과 같은 모델). 없으면 null */
     val pieceImage: FloatArray? = null,
     val limit: Int = 8,
+    /** 어떤 방인지. 주면 맞지 않는 상품을 거른다 (AudiencePolicy). 없으면 거르지 않는다 (보드의 + 버튼) */
+    val roomFor: Audience? = null,
 ) {
     init {
         require(limit in 1..50) { "limit은 1~50 사이여야 합니다" }

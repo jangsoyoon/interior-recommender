@@ -40,6 +40,8 @@ data class RoomFurniture(
     val finishes: Set<String> = emptySet(),
     val materials: Set<String> = emptySet(),
     val box: List<Double>? = null,
+    /** 어느 사진에서 찾았는지: room(지금 방) / mood(분위기 사진). box 는 그 사진 기준. 예전 분석은 null */
+    val source: String? = null,
 ) {
     init {
         require(category.isNotBlank()) { "가구 품목이 비어 있습니다" }
@@ -49,7 +51,8 @@ data class RoomFurniture(
     }
 
     /**
-     * 배열 칼럼 한 칸에 담는 한 줄 표현: "Beds|Brown;Beige|Light Wood|Wood|0.1;0.5;0.8;0.95".
+     * 배열 칼럼 한 칸에 담는 한 줄 표현: "Beds|Brown;Beige|Light Wood|Wood|0.1;0.5;0.8;0.95|room".
+     * 마지막 칸(어느 사진인지)은 나중에 붙였다. 예전 줄은 5칸이라 source 가 null 로 읽힌다
      * 표준 값 목록에는 | 와 ; 가 없어서 구분자로 쓴다 (JSON 라이브러리나 별도 테이블 없이 저장)
      */
     internal fun encode(): String = listOf(
@@ -58,6 +61,7 @@ data class RoomFurniture(
         finishes.joinToString(";"),
         materials.joinToString(";"),
         box?.joinToString(";").orEmpty(),
+        source.orEmpty(),
     ).joinToString("|")
 
     companion object {
@@ -66,7 +70,8 @@ data class RoomFurniture(
             val parts = line.split("|")
             fun set(i: Int) = parts.getOrNull(i)?.split(";")?.filter { it.isNotBlank() }?.toSet().orEmpty()
             val box = parts.getOrNull(4)?.takeIf { it.isNotBlank() }?.split(";")?.map { it.toDouble() }
-            RoomFurniture(parts[0], set(1), set(2), set(3), box)
+            val source = parts.getOrNull(5)?.takeIf { it.isNotBlank() }
+            RoomFurniture(parts[0], set(1), set(2), set(3), box, source)
         }.getOrNull()
     }
 }

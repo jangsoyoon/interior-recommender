@@ -90,3 +90,41 @@ class RoomSetPolicyTest {
         assertThat(result.more.map { it.name }).containsExactly("Nightstands")
     }
 }
+
+class RoomContextMoodTest {
+
+    private val beds = Category("Beds")
+    private val rugs = Category("Area Rugs")
+    private val roomBed = RoomPiece(beds, materials = setOf("Metal"))
+    private val moodBed = RoomPiece(beds, materials = setOf("Wood"), source = PieceSource.MOOD)
+    private val moodRug = RoomPiece(rugs, source = PieceSource.MOOD)
+    private val room = RoomContext(styles = setOf("Modern"), pieces = listOf(roomBed, moodBed, moodRug))
+
+    @Test
+    fun `고르지 않으면 지금 방의 가구만 따른다`() {
+        val following = room.followingMoodFor(emptySet())
+
+        assertThat(following.pieces).containsExactly(roomBed)
+        assertThat(following.styles).containsExactly("Modern")
+    }
+
+    @Test
+    fun `고른 품목은 추구미 사진의 가구를 따른다`() {
+        val following = room.followingMoodFor(setOf(beds, rugs))
+
+        assertThat(following.pieces).containsExactly(moodBed, moodRug)
+        assertThat(following.pieceOf(beds)).isSameAs(moodBed)
+    }
+
+    @Test
+    fun `추구미 사진 속 가구 품목을 사진 순서대로 알려 준다`() {
+        assertThat(room.moodCategories()).containsExactly(beds, rugs)
+    }
+
+    @Test
+    fun `분석 결과의 source 값을 읽는다`() {
+        assertThat(PieceSource.of("mood")).isEqualTo(PieceSource.MOOD)
+        assertThat(PieceSource.of("room")).isEqualTo(PieceSource.ROOM)
+        assertThat(PieceSource.of(null)).isEqualTo(PieceSource.ROOM)
+    }
+}

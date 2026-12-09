@@ -14,6 +14,7 @@ import com.swacademy.interior.recommendation.domain.CategoryRecommendation
 import com.swacademy.interior.recommendation.domain.PairModelKind
 import com.swacademy.interior.recommendation.domain.Product
 import com.swacademy.interior.recommendation.domain.ProductId
+import com.swacademy.interior.recommendation.domain.PieceSource
 import com.swacademy.interior.recommendation.domain.RankingPolicy
 import com.swacademy.interior.recommendation.domain.Recommendation
 import com.swacademy.interior.recommendation.domain.RecommendationException
@@ -42,12 +43,13 @@ class RecommendCompatibleItemsService(
         val anchor = productRepository.findById(command.anchorId)
             ?: throw RecommendationException.ProductNotFound(command.anchorId)
 
-        val targets = complementCategoryRepository.targetsOf(anchor.category)
+        // 품목을 직접 정했으면 그 품목만 (짝 목록에 없어도). 비어 있으면 기준 상품만 있는 세트라 줄이 없다
+        val targets = (command.targetCategories ?: complementCategoryRepository.targetsOf(anchor.category))
             .filterNot { it == anchor.category }
-        if (targets.isEmpty()) throw RecommendationException.NoComplementCategory(anchor.category)
+        if (command.targetCategories == null && targets.isEmpty()) throw RecommendationException.NoComplementCategory(anchor.category)
 
         // 분석이 아직 안 끝났으면 공간 없이 추천하고, 응답에 반영 여부를 표시한다
-        val room = command.analysisId?.let { roomContextPort.findCompleted(it) }
+        val room = command.analysisId?.let { roomContextPort.findCompleted(it)?.followingMoodFor(command.fromMood) }
 
         val taste = tasteReorder.forMember(command.memberId)
         val pairModels = sortedSetOf<String>()
@@ -56,6 +58,13 @@ class RecommendCompatibleItemsService(
         val rules = if (pairModels.isEmpty()) scoringStrategy.version
         else "${scoringStrategy.version}+pair-${pairModels.joinToString(",")}"
         return Recommendation(anchor, groups, roomApplied = room != null, modelVersion = taste.versionOf(rules))
+    }
+
+    /** 공간에 이 품목의 추구미 가구(잘라낸 사진 벡터 포함)가 있으면 그 사진과 후보 사진의 유사도 (품목 안 0~1) */
+    private fun moodPieceSimilarity(room: RoomContext?, category: Category, candidates: List<Product>): Map<ProductId, Double> {
+        val piece = room?.pieceOf(category)?.takeIf { it.source == PieceSource.MOOD } ?: return emptyMap()
+        val vector = piece.image ?: return emptyMap()
+        return RankingPolicy.normalizeImageSimilarity(imageSimilarityPort.similaritiesTo(vector, candidates.map { it.id }))
     }
 
     /** 학습 모델 어울림 (후보 품목 안 0~1, 벡터 없는 후보는 중립)과 벡터 종류. 쓰지 않는 기준 상품·품목이면 빈 맵 */
@@ -98,10 +107,12 @@ class RecommendCompatibleItemsService(
         )
         val hiddenGems = RankingPolicy.hiddenGemsAmong(candidates)
         val pair = pairSimilarity(anchor, candidates, pairModels)
+        val moodSimilarity = moodPieceSimilarity(room, category, candidates)
 
         val ranked = candidates
             .map { candidate ->
-                val breakdown = scoringStrategy.score(anchor, candidate, imageSimilarity[candidate.id] ?: 0.0, room, pair.similarity[candidate.id], pair.kind)
+                val scored = scoringStrategy.score(anchor, candidate, imageSimilarity[candidate.id] ?: 0.0, room, pair.similarity[candidate.id], pair.kind)
+                val breakdown = scoringStrategy.scoreMoodPiece(moodSimilarity[candidate.id] ?: 0.0)?.let(scored::with) ?: scored
                 candidate to AudiencePolicy.adjust(command.roomFor, candidate, breakdown)
             }
             .sortedWith(RankingPolicy.byCompatibility)

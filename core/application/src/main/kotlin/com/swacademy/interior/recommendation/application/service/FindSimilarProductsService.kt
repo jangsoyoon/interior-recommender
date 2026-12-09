@@ -5,6 +5,7 @@ import com.swacademy.interior.recommendation.application.port.`in`.FindSimilarPr
 import com.swacademy.interior.recommendation.application.port.`in`.SimilarProducts
 import com.swacademy.interior.recommendation.application.port.out.ImageSimilarityPort
 import com.swacademy.interior.recommendation.application.port.out.ProductRepository
+import com.swacademy.interior.recommendation.domain.AudiencePolicy
 import com.swacademy.interior.recommendation.domain.RankingPolicy
 import com.swacademy.interior.recommendation.domain.RecommendedItem
 import com.swacademy.interior.recommendation.domain.ScoringStrategy
@@ -27,6 +28,7 @@ class FindSimilarProductsService(
     override fun findSimilar(command: FindSimilarCommand): SimilarProducts {
         val piece = command.piece
         val candidates = productRepository.findRecommendableByCategory(piece.category)
+            .filter { command.roomFor == null || AudiencePolicy.allows(command.roomFor, it) }
         val hiddenGems = RankingPolicy.hiddenGemsAmong(candidates)
 
         val image = command.pieceImage

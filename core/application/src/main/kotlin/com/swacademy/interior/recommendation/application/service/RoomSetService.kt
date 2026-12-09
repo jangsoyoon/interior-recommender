@@ -1,5 +1,7 @@
 package com.swacademy.interior.recommendation.application.service
 
+import com.swacademy.interior.recommendation.application.port.`in`.FindSimilarCommand
+import com.swacademy.interior.recommendation.application.port.`in`.FindSimilarProductsUseCase
 import com.swacademy.interior.recommendation.application.port.`in`.RecommendCommand
 import com.swacademy.interior.recommendation.application.port.`in`.RecommendCompatibleItemsUseCase
 import com.swacademy.interior.recommendation.application.port.`in`.RecommendForRoomCommand
@@ -12,19 +14,27 @@ import com.swacademy.interior.recommendation.application.port.out.ComplementCate
 import com.swacademy.interior.recommendation.application.port.out.RoomContextPort
 import com.swacademy.interior.recommendation.domain.Category
 import com.swacademy.interior.recommendation.domain.CategoryRecommendation
-import com.swacademy.interior.recommendation.domain.SetComposition
 import com.swacademy.interior.recommendation.domain.Recommendation
 import com.swacademy.interior.recommendation.domain.RecommendationException
 import com.swacademy.interior.recommendation.domain.RecommendedItem
+import com.swacademy.interior.recommendation.domain.RoomContext
 import com.swacademy.interior.recommendation.domain.RoomSetPolicy
+import com.swacademy.interior.recommendation.domain.SetComposition
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 
 /**
- * 이미 있는 두 단계를 잇는다:
+ * 사진 한 장으로 한 세트. 추구미 사진이 있느냐에 따라 세트에 넣을 품목이 다르다.
+ *
+ * 추구미 사진이 있으면: 세트 품목 = 추구미에서 고른 가구 (안 골랐으면 추구미 사진 속 가구 전부). 다른 품목은 넣지 않는다.
+ *  1. 그중 우선순위가 가장 높은 품목(침대 > 책상 > 식탁 …)이 중심. 추구미 사진 속 그 가구와 비슷한 상품 순위 → 1위
+ *  2. 나머지 품목은 중심 가구와 어울리면서 추구미 사진 속 그 가구와 닮은 순 (RecommendCompatibleItemsUseCase, 품목 직접 지정)
+ *
+ * 추구미 사진이 없으면: 지금 방 기준
  *  1. 공간만 보고 중심 품목 안에서 순위 (RecommendForRoomUseCase) → 1위가 중심 가구
- *  2. 그 가구 + 같은 공간으로 함께 둘 품목 순위 (RecommendCompatibleItemsUseCase) → 품목마다 1위가 세트
- * 점수 규칙은 두 단계의 것을 그대로 쓴다. 세트만의 새 점수는 없다.
+ *  2. 그 가구 + 같은 공간으로 품목 짝 목록의 품목마다 순위 → 품목마다 1위, 세트 크기만큼
+ *
+ * 점수 규칙은 각 단계의 것을 그대로 쓴다. 세트만의 새 점수는 없다.
  */
 @Service
 @Transactional(readOnly = true)
@@ -33,11 +43,61 @@ class RoomSetService(
     private val complementCategories: ComplementCategoryRepository,
     private val recommendForRoom: RecommendForRoomUseCase,
     private val recommendCompatibleItems: RecommendCompatibleItemsUseCase,
+    private val findSimilarProducts: FindSimilarProductsUseCase,
 ) : RecommendRoomSetUseCase {
 
     override fun recommend(command: RecommendRoomSetCommand): RoomSet {
-        val room = roomContextPort.findCompleted(command.analysisId)
+        val stored = roomContextPort.findCompleted(command.analysisId)
             ?: throw RecommendationException.RoomNotReady(command.analysisId)
+        val inMood = stored.moodCategories()
+        val setCategories = when {
+            command.fromMood.isNotEmpty() -> inMood.filter { it in command.fromMood }
+            command.categories != null -> emptyList() // 품목을 직접 정한 요청은 지금 방 기준 그대로
+            else -> inMood
+        }
+        return if (setCategories.isEmpty()) roomBasedSet(stored.followingMoodFor(emptySet()), command)
+        else moodSet(stored.followingMoodFor(setCategories.toSet()), setCategories, command)
+    }
+
+    /** 추구미 사진 속 가구로만 만드는 세트. room 은 세트 품목을 추구미 가구로 남겨 둔 공간 */
+    private fun moodSet(room: RoomContext, setCategories: List<Category>, command: RecommendRoomSetCommand): RoomSet {
+        val centerCategory = command.centerCategory?.takeIf { it in setCategories }
+            ?: RoomSetPolicy.centerCategoryOf(room, setCategories)
+            ?: setCategories.first()
+        val centerPiece = room.pieceOf(centerCategory) ?: throw RecommendationException.NoCandidates(centerCategory)
+        val others = setCategories.filterNot { it == centerCategory }
+        val perCategory = command.alternatives + 1
+
+        val centers = findSimilarProducts.findSimilar(
+            FindSimilarCommand(centerPiece, centerPiece.image, maxOf(perCategory, CENTER_POOL), command.roomFor)
+        ).items
+        val center = centers.firstOrNull() ?: throw RecommendationException.NoCandidates(centerCategory)
+        val pricedCenter = centers.firstOrNull { it.product.attributes.priceTier != null }
+
+        fun around(c: RecommendedItem) = recommendCompatibleItems.recommend(
+            RecommendCommand(
+                c.product.id, perCategory, command.analysisId, command.memberId, command.roomFor,
+                fromMood = setCategories.toSet(), targetCategories = others,
+            )
+        )
+        val combination = around(center)
+        val samePriceCombination = when (pricedCenter) {
+            null -> null
+            center -> combination
+            else -> around(pricedCenter)
+        }
+
+        // 고른 품목만, 그 순서대로 (크기 제한 없음). 후보가 없는 품목은 빠진다
+        val anyPrice = compose(combination.groups.mapNotNull { piece(it, it.items) }, centerCategory, command.size, others)
+        val samePrice = compose(
+            samePriceCombination?.groups?.mapNotNull { piece(it, it.samePriceItems) }.orEmpty(),
+            centerCategory, command.size, others,
+        )
+        return roomSet(command, center, centers, anyPrice, pricedCenter, samePrice, combination)
+    }
+
+    /** 추구미 사진이 없을 때: 지금 방 기준으로 중심 가구와 품목 짝 목록의 품목들 */
+    private fun roomBasedSet(room: RoomContext, command: RecommendRoomSetCommand): RoomSet {
         val anchors = complementCategories.anchorCategories()
         val centerCategory = command.centerCategory
             ?: RoomSetPolicy.centerCategoryOf(room, anchors)
@@ -50,52 +110,59 @@ class RoomSetService(
             RecommendForRoomCommand(command.analysisId, centerCategory, maxOf(perCategory, CENTER_POOL), command.memberId, command.roomFor)
         ).items
         val center = centers.firstOrNull() ?: throw RecommendationException.NoCandidates(centerCategory)
-        val combination = combinationAround(center, perCategory, command)
 
+        fun around(c: RecommendedItem) = recommendCompatibleItems.recommend(
+            RecommendCommand(c.product.id, perCategory, command.analysisId, command.memberId, command.roomFor)
+        )
+        val combination = around(center)
         // 같은 가격대 세트: 중심 가구에 가격이 있으면 그 조합에서, 없으면 가격이 있는 가구 중 가장 어울리는 것을 중심으로
         val pricedCenter = centers.firstOrNull { it.product.attributes.priceTier != null }
         val samePriceCombination = when (pricedCenter) {
             null -> null
             center -> combination
-            else -> combinationAround(pricedCenter, perCategory, command)
+            else -> around(pricedCenter)
         }
 
         // 세트 구성(어떤 품목을 넣을지)은 가격 무관 세트에서 정하고, 같은 가격대 세트도 같은 품목으로 맞춘다
         val anyPrice = compose(combination.groups.mapNotNull { piece(it, it.items) }, centerCategory, command.size, command.categories)
-        val chosen = anyPrice.pieces.map { it.category }
         val samePrice = compose(
             samePriceCombination?.groups?.mapNotNull { piece(it, it.samePriceItems) }.orEmpty(),
-            centerCategory,
-            command.size,
-            chosen,
+            centerCategory, command.size, anyPrice.pieces.map { it.category },
         )
-
-        return RoomSet(
-            analysisId = command.analysisId,
-            center = center,
-            centerAlternatives = centers.drop(1).take(command.alternatives),
-            anyPrice = anyPrice.pieces,
-            more = anyPrice.more,
-            samePriceCenter = pricedCenter,
-            samePrice = samePrice.pieces,
-            samePriceMore = samePrice.more,
-            recommendationId = combination.recommendationId,
-            modelVersion = combination.modelVersion,
-        )
+        return roomSet(command, center, centers, anyPrice, pricedCenter, samePrice, combination)
     }
 
-    private fun combinationAround(center: RecommendedItem, perCategory: Int, command: RecommendRoomSetCommand): Recommendation =
-        recommendCompatibleItems.recommend(
-            RecommendCommand(center.product.id, perCategory, command.analysisId, command.memberId, command.roomFor)
-        )
+    private fun roomSet(
+        command: RecommendRoomSetCommand,
+        center: RecommendedItem,
+        centers: List<RecommendedItem>,
+        anyPrice: SetComposition<SetPiece>,
+        pricedCenter: RecommendedItem?,
+        samePrice: SetComposition<SetPiece>,
+        combination: Recommendation,
+    ) = RoomSet(
+        analysisId = command.analysisId,
+        center = center,
+        centerAlternatives = centers.drop(1).take(command.alternatives),
+        anyPrice = anyPrice.pieces,
+        more = anyPrice.more,
+        samePriceCenter = pricedCenter,
+        samePrice = samePrice.pieces,
+        samePriceMore = samePrice.more,
+        recommendationId = combination.recommendationId,
+        modelVersion = combination.modelVersion,
+    )
 
-    private fun compose(pieces: List<SetPiece>, center: Category, size: Int, wanted: List<Category>?): SetComposition<SetPiece> =
-        RoomSetPolicy.composeSet(
+    /** wanted 가 있으면 그 품목만 그 순서대로 (빈 목록이면 중심 가구만), 없으면 세트 크기만큼 규칙대로 */
+    private fun compose(pieces: List<SetPiece>, center: Category, size: Int, wanted: List<Category>?): SetComposition<SetPiece> {
+        if (wanted != null && wanted.isEmpty()) return SetComposition(emptyList(), emptyList())
+        return RoomSetPolicy.composeSet(
             pieces, center, size, wanted,
             category = { it.category },
             scope = { it.pick.product.scope },
             score = { it.pick.breakdown.total() },
         )
+    }
 
     /** 품목 줄의 1위가 세트에 들어가고 나머지는 대신 고를 후보. 줄이 비면 그 품목은 세트에서 뺀다 */
     private fun piece(group: CategoryRecommendation, row: List<RecommendedItem>): SetPiece? {
@@ -104,7 +171,7 @@ class RoomSetService(
     }
 
     companion object {
-        /** 같은 가격대 세트의 중심을 찾을 때 볼 공간 순위 범위 (가구의 절반쯤은 원본에 가격이 없다) */
+        /** 같은 가격대 세트의 중심을 찾을 때 볼 순위 범위 (가구의 절반쯤은 원본에 가격이 없다) */
         const val CENTER_POOL = 20
     }
 }

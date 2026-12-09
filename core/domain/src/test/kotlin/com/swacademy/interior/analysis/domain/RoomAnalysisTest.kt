@@ -52,6 +52,17 @@ class RoomAnalysisTest {
     private val lamp = RoomFurniture("Table Lamps")
 
     @Test
+    fun `가구가 어느 사진에서 나왔는지 저장했다가 그대로 읽고, 예전 줄(출처 없음)도 읽는다`() {
+        val analysis = newAnalysis()
+        val shelf = RoomFurniture("Bookcases", box = listOf(0.2, 0.1, 0.4, 0.6), source = "mood")
+
+        analysis.complete(RoomProfile(furniture = listOf(bed.copy(source = "room"), shelf)))
+
+        assertThat(analysis.profile()!!.furniture.map { it.source }).containsExactly("room", "mood")
+        assertThat(RoomFurniture.decode("Beds|Brown||Wood|0.1;0.5;0.8;0.95")!!.source).isNull()
+    }
+
+    @Test
     fun `가구별 벡터는 가구 순서대로 꺼낼 수 있고, 없는 가구는 null`() {
         val analysis = newAnalysis()
 

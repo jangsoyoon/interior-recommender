@@ -116,8 +116,14 @@ data class FurnitureRequest(
     val box: List<Double>? = null,
     /** 이 가구 위치(box)를 잘라 만든 CLIP 벡터 (선택). 추구미 사진의 "+ 비슷한 상품"에 쓴다 */
     val embedding: List<Float>? = null,
+    /** room(지금 방) / mood(분위기 사진). 워커가 붙인다 */
+    val source: String? = null,
 ) {
-    fun toDomain() = RoomFurniture(category, colors, finishes, materials, box)
+    fun toDomain() = RoomFurniture(category, colors, finishes, materials, box, source?.takeIf { it in SOURCES })
+
+    companion object {
+        val SOURCES = setOf("room", "mood")
+    }
 }
 
 data class FailureRequest(@field:NotBlank val reason: String)

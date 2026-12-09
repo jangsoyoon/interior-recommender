@@ -37,6 +37,8 @@ class RoomSetController(
         @RequestParam(required = false) categories: List<String>?,
         /** adult(기본) / kids / baby */
         @RequestParam(defaultValue = "adult") roomFor: String,
+        /** 추구미(분위기) 사진의 가구를 따를 품목 (예: fromMood=Beds,Bookcases). 없으면 지금 방의 가구를 따른다 */
+        @RequestParam(required = false) fromMood: List<String>?,
     ): RoomSetResponse = recommendRoomSet.recommend(
         RecommendRoomSetCommand(
             analysisId = analysisId,
@@ -46,6 +48,7 @@ class RoomSetController(
             size = size,
             categories = categories?.filter { it.isNotBlank() }?.map(::Category)?.takeIf { it.isNotEmpty() },
             roomFor = Audience.of(roomFor),
+            fromMood = fromMood.orEmpty().filter { it.isNotBlank() }.map(::Category).toSet(),
         )
     ).toResponse()
 }

@@ -21,6 +21,8 @@ data class RecommendForRoomCommand(
     val memberId: String? = null,
     /** 어떤 방인지 (어른·아이·아기). 맞지 않는 상품은 거른다 (AudiencePolicy) */
     val roomFor: Audience = Audience.ADULT,
+    /** 분위기(추구미) 사진의 가구를 따를 품목. 나머지 품목은 지금 방의 가구를 기준으로 찾는다 */
+    val fromMood: Set<Category> = emptySet(),
 ) {
     init {
         require(limit in 1..50) { "limit은 1~50 사이여야 합니다" }

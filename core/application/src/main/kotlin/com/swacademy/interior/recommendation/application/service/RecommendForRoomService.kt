@@ -31,6 +31,7 @@ class RecommendForRoomService(
 
     override fun recommend(command: RecommendForRoomCommand): RoomRecommendation {
         val room = roomContextPort.findCompleted(command.analysisId)
+            ?.followingMoodFor(command.fromMood)
             ?: throw RecommendationException.RoomNotReady(command.analysisId)
 
         val candidates = productRepository.findRecommendableByCategory(command.category)
