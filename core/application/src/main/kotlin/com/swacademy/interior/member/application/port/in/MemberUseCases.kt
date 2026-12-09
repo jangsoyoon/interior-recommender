@@ -50,14 +50,15 @@ data class PasswordResetCommand(val verificationId: String, val email: String, v
 
 /**
  * 로그인 방법 연결 (계정 통합). 로그인한 회원이 직접 연결한다. 이메일이 같다고 자동으로 합치지 않는다.
- *  - 이미 다른 회원에 연결된 카카오·구글은 연결할 수 없다 (IdentityInUse)
+ *  - 이미 다른 회원에 연결된 카카오·구글이면 IdentityInUse. 본인이 확인하면(takeOver) 이 회원으로 옮긴다.
+ *    옮긴 뒤 그 회원에게 로그인 방법이 하나도 없으면 그 회원은 탈퇴 처리된다 (보드 등은 합치지 않는다)
  *  - 마지막 남은 로그인 방법은 끊을 수 없다 (LastLoginMethod)
  */
 interface LoginMethodUseCase {
     fun loginMethods(memberId: String): LoginMethods
 
     /** 제공자 확인(토큰·인가 코드)은 웹 어댑터가 끝낸 뒤에 부른다 */
-    fun linkSocial(memberId: String, provider: AuthProvider, providerSubject: String)
+    fun linkSocial(memberId: String, provider: AuthProvider, providerSubject: String, takeOver: Boolean = false)
 
     fun unlinkSocial(memberId: String, provider: AuthProvider)
 

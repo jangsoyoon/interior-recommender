@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.RestController
 
 /**
  * 로그인 방법 연결 (계정 통합). 로그인한 회원만 (/api/v1/me 아래).
+ * 다른 회원에 연결된 카카오·구글이면 409(MEM-409-002, otherNickname·otherKeepsAccount). 본인이 확인하면 takeOver: true 로 다시 보낸다.
  *
  *   GET    /api/v1/me/login-methods                    → { email, providers: [KAKAO, GOOGLE] }
  *   POST   /api/v1/me/login-methods/kakao   웹 { code, redirectUri } / 앱 { accessToken }
@@ -45,12 +46,12 @@ class LoginMethodController(
             !body.code.isNullOrBlank() && !body.redirectUri.isNullOrBlank() -> kakaoWeb.exchange(body.code, body.redirectUri)
             else -> throw IllegalArgumentException("accessToken 또는 code·redirectUri 가 필요합니다")
         }
-        return link(principal, AuthProvider.KAKAO, accessToken)
+        return link(principal, AuthProvider.KAKAO, accessToken, body.takeOver)
     }
 
     @PostMapping("/google")
-    fun linkGoogle(@AuthenticationPrincipal principal: MemberPrincipal, @Valid @RequestBody body: GoogleAppLoginRequest): LoginMethodsResponse =
-        link(principal, AuthProvider.GOOGLE, body.idToken)
+    fun linkGoogle(@AuthenticationPrincipal principal: MemberPrincipal, @Valid @RequestBody body: GoogleLinkRequest): LoginMethodsResponse =
+        link(principal, AuthProvider.GOOGLE, body.idToken, body.takeOver)
 
     @PostMapping("/email")
     fun addEmail(@AuthenticationPrincipal principal: MemberPrincipal, @Valid @RequestBody body: AddEmailRequest): LoginMethodsResponse {
@@ -64,9 +65,10 @@ class LoginMethodController(
         return methods.loginMethods(principal.memberId).toResponse()
     }
 
-    private fun link(principal: MemberPrincipal, provider: AuthProvider, token: String): LoginMethodsResponse {
+    /** takeOver: 다른 회원에 연결돼 있으면 이 회원으로 옮긴다 (방금 제공자 로그인을 통과했으므로 본인) */
+    private fun link(principal: MemberPrincipal, provider: AuthProvider, token: String, takeOver: Boolean): LoginMethodsResponse {
         val identity = providerLogin.verify(provider, token)
-        methods.linkSocial(principal.memberId, provider, identity.subject)
+        methods.linkSocial(principal.memberId, provider, identity.subject, takeOver)
         return methods.loginMethods(principal.memberId).toResponse()
     }
 
@@ -77,7 +79,14 @@ class LoginMethodController(
     }
 }
 
-data class KakaoLinkRequest(val accessToken: String? = null, val code: String? = null, val redirectUri: String? = null)
+data class KakaoLinkRequest(
+    val accessToken: String? = null,
+    val code: String? = null,
+    val redirectUri: String? = null,
+    val takeOver: Boolean = false,
+)
+
+data class GoogleLinkRequest(@field:NotBlank val idToken: String, val takeOver: Boolean = false)
 
 data class AddEmailRequest(
     @field:NotBlank val verificationId: String,

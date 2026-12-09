@@ -136,22 +136,31 @@ class EmailAccountService(
         )
     }
 
-    override fun linkSocial(memberId: String, provider: AuthProvider, providerSubject: String) {
+    override fun linkSocial(memberId: String, provider: AuthProvider, providerSubject: String, takeOver: Boolean) {
         activeMember(memberId)
-        identities.findByProviderAndProviderSubject(provider, providerSubject)?.let {
-            if (it.memberId == memberId) return // 이미 내 것
-            throw MemberException.IdentityInUse(provider)
-        }
+        val existing = identities.findByProviderAndProviderSubject(provider, providerSubject)
+        if (existing?.memberId == memberId) return // 이미 내 것
         if (identities.findByMemberId(memberId).any { it.provider == provider }) throw MemberException.AlreadyLinked(provider)
+
+        if (existing != null) {
+            val other = members.findById(existing.memberId)
+            val otherRemaining = loginMethodCount(existing.memberId) - 1
+            if (!takeOver) throw MemberException.IdentityInUse(provider, other?.nickname.orEmpty(), otherRemaining > 0)
+            identities.delete(existing)
+            // 들어갈 방법이 없어진 계정은 탈퇴 처리 (닉네임을 비우고, 남은 로그인 정보도 없다)
+            if (otherRemaining == 0 && other != null && other.isActive()) other.withdraw()
+        }
         identities.save(MemberIdentity.link(memberId, provider, providerSubject))
     }
 
+    private fun loginMethodCount(memberId: String): Int =
+        identities.findByMemberId(memberId).size + if (credentials.findById(memberId) != null) 1 else 0
+
     override fun unlinkSocial(memberId: String, provider: AuthProvider) {
         activeMember(memberId)
-        val mine = identities.findByMemberId(memberId)
-        val target = mine.firstOrNull { it.provider == provider } ?: throw MemberException.NotLinked(provider)
-        val remaining = mine.size - 1 + if (credentials.findById(memberId) != null) 1 else 0
-        if (remaining < 1) throw MemberException.LastLoginMethod()
+        val target = identities.findByMemberId(memberId).firstOrNull { it.provider == provider }
+            ?: throw MemberException.NotLinked(provider)
+        if (loginMethodCount(memberId) - 1 < 1) throw MemberException.LastLoginMethod()
         identities.delete(target)
     }
 

@@ -193,6 +193,34 @@ class EmailAccountUseCaseTest {
     }
 
     @Test
+    fun `다른 회원에 연결된 구글을 옮기면, 들어갈 방법이 없어진 그 회원은 탈퇴 처리된다`() {
+        val old = social.signIn(SignInCommand(AuthProvider.GOOGLE, "google-1", "예전계정"))
+        val me = signUp()
+
+        val conflict = runCatching { methods.linkSocial(me.id, AuthProvider.GOOGLE, "google-1") }.exceptionOrNull()
+        assertThat(conflict).isInstanceOf(MemberException.IdentityInUse::class.java)
+        assertThat((conflict as MemberException.IdentityInUse).otherNickname).isEqualTo("예전계정")
+        assertThat(conflict.otherKeepsAccount).isFalse()
+
+        methods.linkSocial(me.id, AuthProvider.GOOGLE, "google-1", takeOver = true)
+
+        assertThat(social.signIn(SignInCommand(AuthProvider.GOOGLE, "google-1", null)).id).isEqualTo(me.id)
+        assertThatThrownBy { manage.get(old.id) }.isInstanceOf(MemberException.Withdrawn::class.java)
+    }
+
+    @Test
+    fun `옮겨도 그 회원에게 다른 로그인 방법이 남으면 그 회원은 그대로 둔다`() {
+        val old = social.signIn(SignInCommand(AuthProvider.GOOGLE, "google-1", "예전계정"))
+        methods.linkSocial(old.id, AuthProvider.KAKAO, "kakao-9")
+        val me = signUp()
+
+        methods.linkSocial(me.id, AuthProvider.GOOGLE, "google-1", takeOver = true)
+
+        assertThat(manage.get(old.id).isActive()).isTrue()
+        assertThat(methods.loginMethods(old.id).socialProviders).containsExactly(AuthProvider.KAKAO)
+    }
+
+    @Test
     fun `카카오로 가입한 회원이 이메일 로그인을 추가할 수 있다`() {
         val member = social.signIn(SignInCommand(AuthProvider.KAKAO, "kakao-1", "카카오이름"))
 

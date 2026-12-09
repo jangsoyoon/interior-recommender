@@ -47,7 +47,11 @@ class GlobalExceptionHandler {
         is MemberException.AccountLocked -> problem(ErrorCode.AUTH_LOCKED, e.message)
         is MemberException.VerificationFailed -> problem(ErrorCode.AUTH_VERIFICATION_FAILED, e.message)
         is MemberException.VerificationTooFrequent -> problem(ErrorCode.AUTH_TOO_FREQUENT, e.message)
-        is MemberException.IdentityInUse -> problem(ErrorCode.MEMBER_IDENTITY_IN_USE, e.message)
+        // 화면이 "○○님 계정에서 옮길까요?"를 물을 수 있게 그 회원 닉네임과 옮긴 뒤 그 계정이 남는지를 같이 준다
+        is MemberException.IdentityInUse -> problem(ErrorCode.MEMBER_IDENTITY_IN_USE, e.message).apply {
+            setProperty("otherNickname", e.otherNickname)
+            setProperty("otherKeepsAccount", e.otherKeepsAccount)
+        }
         is MemberException.AlreadyLinked -> problem(ErrorCode.MEMBER_ALREADY_LINKED, e.message)
         is MemberException.LastLoginMethod -> problem(ErrorCode.MEMBER_LAST_LOGIN_METHOD, e.message)
         is MemberException.NotLinked -> problem(ErrorCode.MEMBER_NOT_LINKED, e.message)

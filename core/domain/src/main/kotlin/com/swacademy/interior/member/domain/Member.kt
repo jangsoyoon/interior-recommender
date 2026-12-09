@@ -210,7 +210,13 @@ sealed class MemberException(message: String) : RuntimeException(message) {
     class AccountLocked(val until: Instant) : MemberException("로그인을 여러 번 실패해 잠시 막혔습니다. 잠시 후 다시 시도해 주세요")
     class VerificationFailed : MemberException("인증 코드가 맞지 않거나 만료되었습니다")
     class VerificationTooFrequent : MemberException("인증 메일을 너무 자주 요청했습니다. 잠시 후 다시 시도해 주세요")
-    class IdentityInUse(val provider: AuthProvider) : MemberException("이미 다른 계정에 연결된 로그인입니다")
+    /**
+     * 이 간편 로그인이 다른 회원에 연결돼 있다. 연결을 옮길 수 있다 (takeOver).
+     * @param otherNickname 그 회원의 닉네임 (방금 그 로그인을 통과한 본인에게만 보여 준다)
+     * @param otherKeepsAccount 옮겨도 그 회원에게 다른 로그인 방법이 남는지. false 면 옮길 때 그 회원은 탈퇴 처리된다
+     */
+    class IdentityInUse(val provider: AuthProvider, val otherNickname: String, val otherKeepsAccount: Boolean) :
+        MemberException("이미 다른 계정에 연결된 로그인입니다")
     class AlreadyLinked(val provider: AuthProvider) : MemberException("이미 연결된 로그인 방법입니다")
     class LastLoginMethod : MemberException("로그인 방법이 하나는 남아 있어야 합니다")
     class NotLinked(val provider: AuthProvider) : MemberException("연결되지 않은 로그인 방법입니다")
