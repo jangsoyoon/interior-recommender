@@ -56,4 +56,16 @@ class DevLoginController(
         val member = signIn.signIn(SignInCommand(AuthProvider.DEV, "dev:${body.name}", body.name))
         return AppLoginResponse(LoginSession.open(member.id, request, response), member.toResponse())
     }
+
+    /** 웹 서비스(Next.js)용 테스트 로그인: 쿠키 세션 */
+    @PostMapping("/api/v1/auth/web/dev")
+    fun webLogin(
+        @Valid @RequestBody body: DevAppLoginRequest,
+        request: HttpServletRequest,
+        response: HttpServletResponse,
+    ): MeResponse {
+        val member = signIn.signIn(SignInCommand(AuthProvider.DEV, "dev:${body.name}", body.name))
+        LoginSession.open(member.id, request, response)
+        return member.toResponse()
+    }
 }

@@ -11,3 +11,4 @@ build/
 *.local.yml
 # 업로드된 사진 (로컬 개발용 저장 폴더)
 data/
+bootrun.log

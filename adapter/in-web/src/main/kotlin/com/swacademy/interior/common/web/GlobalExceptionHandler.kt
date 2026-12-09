@@ -46,6 +46,7 @@ class GlobalExceptionHandler {
     fun handleAppLogin(e: AppLoginException): ProblemDetail = when (e) {
         is AppLoginException.InvalidToken -> problem(ErrorCode.AUTH_INVALID_TOKEN, null)  // 제공자 응답 내용은 내려보내지 않는다
         is AppLoginException.ProviderDisabled -> problem(ErrorCode.AUTH_PROVIDER_DISABLED, e.message)
+        is AppLoginException.RedirectNotAllowed -> problem(ErrorCode.AUTH_REDIRECT_NOT_ALLOWED, e.message)
     }
 
     @ExceptionHandler(BoardException::class)

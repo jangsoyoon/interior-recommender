@@ -68,6 +68,12 @@ interior:
     kakao-app-id: ${INTERIOR_KAKAO_APP_ID:}
     # 구글: 앱이 ID 토큰을 받을 때 쓰는 클라이언트 ID들 (보통 웹 클라이언트 ID = serverClientId). 쉼표로 여러 개
     google-client-ids: ${INTERIOR_GOOGLE_CLIENT_IDS:}
+    # 웹 카카오 로그인(Flutter 웹): 카카오 SDK v2가 웹을 지원하지 않아 서버가 인가 코드를 토큰으로 바꾼다
+    # REST API 키와 (켜 둔 경우) 클라이언트 시크릿. 값은 환경 변수로만 넣는다. 비우면 웹 카카오 로그인은 꺼진다
+    kakao-rest-api-key: ${INTERIOR_KAKAO_REST_API_KEY:}
+    kakao-client-secret: ${INTERIOR_KAKAO_CLIENT_SECRET:}
+    # 로그인 후 돌아올 웹 화면 주소. 카카오 콘솔 > REST API 키 > 카카오 로그인 리다이렉트 URI 에 같은 값 등록. 쉼표로 여러 개
+    kakao-web-redirect-uris: ${INTERIOR_KAKAO_WEB_REDIRECT_URIS:}
 
 management:
   endpoints:

@@ -3,6 +3,7 @@ package com.swacademy.interior.member.adapter.`in`.web
 import com.swacademy.interior.member.application.port.`in`.SignInCommand
 import com.swacademy.interior.member.application.port.`in`.SignInUseCase
 import com.swacademy.interior.member.domain.AuthProvider
+import com.swacademy.interior.member.domain.Member
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
 import jakarta.validation.Valid
@@ -25,9 +26,11 @@ import org.springframework.security.oauth2.jwt.JwtTimestampValidator
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository
 import org.springframework.stereotype.Component
+import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 import org.springframework.web.client.HttpClientErrorException
 import org.springframework.web.client.RestClient
@@ -44,6 +47,11 @@ import java.time.Duration
  *   POST /api/v1/auth/kakao  { "accessToken": "..." }   카카오 SDK 액세스 토큰
  *   POST /api/v1/auth/google { "idToken": "..." }       구글 로그인 ID 토큰 (JWT)
  *   POST /api/v1/auth/dev    { "name": "테스터" }       devlogin 프로필에서만 (DevLoginController)
+ *
+ * 웹(Flutter 웹)은 카카오 SDK v2가 웹 로그인을 지원하지 않아서, 브라우저가 카카오 로그인 화면으로 갔다가
+ * 인가 코드를 들고 돌아오면 서버가 그 코드를 토큰으로 바꾼다 (KakaoWebLogin.kt).
+ *   GET  /api/v1/auth/kakao/web/authorize-url?redirectUri=&state=   → { "url": "https://kauth.kakao.com/..." }
+ *   POST /api/v1/auth/kakao/web { "code": "...", "redirectUri": "..." }
  *   → 200 { "token": "<세션 번호>", "member": { nickname, provider, joinedAt, interactionKey } }
  *
  * 받은 토큰은 확인에만 쓰고 저장하지 않는다. 세션에는 회원 번호만 남는다 (MemberPrincipal).
@@ -55,6 +63,12 @@ data class AppLoginProperties(
     val kakaoAppId: Long? = null,
     /** 구글 ID 토큰의 aud 로 허용할 클라이언트 ID들. 비우면 구글 앱 로그인은 꺼진다 */
     val googleClientIds: List<String> = emptyList(),
+    /** 웹 카카오 로그인: REST API 키. 인가 코드를 토큰으로 바꿀 때 쓴다. 비우면 웹 카카오 로그인은 꺼진다 */
+    val kakaoRestApiKey: String? = null,
+    /** 웹 카카오 로그인: REST API 키의 클라이언트 시크릿 (콘솔에서 켜 둔 경우만) */
+    val kakaoClientSecret: String? = null,
+    /** 웹 카카오 로그인: 로그인 후 돌아올 화면 주소들. 콘솔의 카카오 로그인 리다이렉트 URI 와 같아야 한다 */
+    val kakaoWebRedirectUris: List<String> = emptyList(),
 )
 
 @Configuration
@@ -78,6 +92,7 @@ interface ProviderTokenVerifier {
 sealed class AppLoginException(message: String) : RuntimeException(message) {
     class InvalidToken(provider: AuthProvider, reason: String) : AppLoginException("$provider 토큰 확인 실패: $reason")
     class ProviderDisabled(provider: AuthProvider) : AppLoginException("$provider 앱 로그인이 설정되지 않았습니다")
+    class RedirectNotAllowed(redirectUri: String) : AppLoginException("허용되지 않은 돌아올 주소입니다: $redirectUri")
 }
 
 /**
@@ -195,9 +210,9 @@ internal object LoginSession {
     }
 }
 
-@RestController
-@RequestMapping("/api/v1/auth")
-class AppLoginController(
+/** 제공자 토큰을 확인하고 우리 회원으로 가입·로그인시킨다. 앱 로그인과 웹 로그인이 같이 쓴다 */
+@Component
+class ProviderLogin(
     private val signIn: SignInUseCase,
     verifiers: List<ProviderTokenVerifier>,
 ) {
@@ -206,9 +221,23 @@ class AppLoginController(
 
     init {
         val on = verifiers.filter { it.enabled() }.map { it.provider }
-        log.info("앱 로그인 사용: {}", on.ifEmpty { "없음 (interior.app-login 설정 필요)" })
+        log.info("앱·웹 로그인 사용: {}", on.ifEmpty { "없음 (interior.app-login 설정 필요)" })
     }
 
+    fun signIn(provider: AuthProvider, token: String): Member {
+        val verifier = verifiers[provider]?.takeIf { it.enabled() } ?: throw AppLoginException.ProviderDisabled(provider)
+        val identity = verifier.verify(token)
+        return signIn.signIn(SignInCommand(provider, identity.subject, identity.nickname))
+    }
+}
+
+/** 앱 로그인: 세션 번호를 응답 본문(token)으로 준다. 앱은 이후 X-Auth-Token 헤더로 보낸다 */
+@RestController
+@RequestMapping("/api/v1/auth")
+class AppLoginController(
+    private val providerLogin: ProviderLogin,
+    private val kakaoWeb: KakaoWebLogin,
+) {
     @PostMapping("/kakao")
     fun kakao(
         @Valid @RequestBody body: KakaoAppLoginRequest,
@@ -223,15 +252,30 @@ class AppLoginController(
         response: HttpServletResponse,
     ): AppLoginResponse = login(AuthProvider.GOOGLE, body.idToken, request, response)
 
+    /** 브라우저 카카오 로그인 화면 주소 (웹·Flutter 웹 공통). 화면이 만든 state 를 그대로 붙여 주고, 돌아왔을 때 화면이 확인한다 */
+    /** forceLogin=true 면 카카오 로그인 상태와 상관없이 아이디 입력 화면부터 (다른 카카오 계정으로 로그인) */
+    @GetMapping("/kakao/web/authorize-url")
+    fun kakaoWebAuthorizeUrl(
+        @RequestParam redirectUri: String,
+        @RequestParam state: String,
+        @RequestParam(defaultValue = "false") forceLogin: Boolean,
+    ): KakaoAuthorizeUrlResponse = KakaoAuthorizeUrlResponse(kakaoWeb.authorizeUrl(redirectUri, state, forceLogin))
+
+    /** Flutter 웹(개발 확인용): 인가 코드로 로그인하고 토큰을 본문으로. 웹 서비스(Next.js)는 /api/v1/auth/web/kakao (쿠키) */
+    @PostMapping("/kakao/web")
+    fun kakaoWeb(
+        @Valid @RequestBody body: KakaoWebLoginRequest,
+        request: HttpServletRequest,
+        response: HttpServletResponse,
+    ): AppLoginResponse = login(AuthProvider.KAKAO, kakaoWeb.exchange(body.code, body.redirectUri), request, response)
+
     private fun login(
         provider: AuthProvider,
         token: String,
         request: HttpServletRequest,
         response: HttpServletResponse,
     ): AppLoginResponse {
-        val verifier = verifiers[provider]?.takeIf { it.enabled() } ?: throw AppLoginException.ProviderDisabled(provider)
-        val identity = verifier.verify(token)
-        val member = signIn.signIn(SignInCommand(provider, identity.subject, identity.nickname))
+        val member = providerLogin.signIn(provider, token)
         return AppLoginResponse(LoginSession.open(member.id, request, response), member.toResponse())
     }
 }
@@ -239,6 +283,10 @@ class AppLoginController(
 data class KakaoAppLoginRequest(@field:NotBlank val accessToken: String)
 
 data class GoogleAppLoginRequest(@field:NotBlank val idToken: String)
+
+data class KakaoWebLoginRequest(@field:NotBlank val code: String, @field:NotBlank val redirectUri: String)
+
+data class KakaoAuthorizeUrlResponse(val url: String)
 
 data class DevAppLoginRequest(@field:NotBlank val name: String = "테스터")
 

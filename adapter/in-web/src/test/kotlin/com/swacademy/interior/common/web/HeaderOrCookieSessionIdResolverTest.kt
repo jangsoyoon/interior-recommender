@@ -64,6 +64,18 @@ class HeaderOrCookieSessionIdResolverTest {
     }
 
     @Test
+    fun `웹 서비스 로그인은 쿠키로, Flutter 웹 카카오 로그인은 앱처럼 헤더로 준다`() {
+        val web = MockHttpServletRequest("POST", "/api/v1/auth/web/kakao")
+        val response = MockHttpServletResponse()
+
+        resolver.setSessionId(web, response, "web-session")
+
+        assertThat(HeaderOrCookieSessionIdResolver.isApp(web)).isFalse()
+        assertThat(response.getHeader("Set-Cookie")).startsWith("SESSION=")
+        assertThat(HeaderOrCookieSessionIdResolver.isApp(MockHttpServletRequest("POST", "/api/v1/auth/kakao/web"))).isTrue()
+    }
+
+    @Test
     fun `로그인 방법 조회는 웹도 쓰므로 앱으로 보지 않는다`() {
         assertThat(HeaderOrCookieSessionIdResolver.isApp(MockHttpServletRequest("GET", "/api/v1/auth/providers"))).isFalse()
     }

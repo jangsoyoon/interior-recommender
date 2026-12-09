@@ -47,7 +47,11 @@ class HeaderOrCookieSessionIdResolver(
         const val HEADER = "X-Auth-Token"
 
         /** 앱 로그인 API (AppLoginController, DevLoginController). 조회용 /api/v1/auth/providers 는 웹도 쓰므로 빼 둔다 */
-        val APP_LOGIN_PATHS = setOf("/api/v1/auth/kakao", "/api/v1/auth/google", "/api/v1/auth/dev")
+        /** 웹 서비스 로그인(/api/v1/auth/web/...)은 여기 없어서 쿠키로 간다 (WebLoginController) */
+        val APP_LOGIN_PATHS = setOf(
+            "/api/v1/auth/kakao", "/api/v1/auth/google", "/api/v1/auth/dev",
+            "/api/v1/auth/kakao/web",  // Flutter 웹(개발 확인용)도 앱처럼 토큰을 본문으로 받는다
+        )
 
         fun isApp(request: HttpServletRequest): Boolean =
             request.getHeader(HEADER) != null || request.requestURI in APP_LOGIN_PATHS
