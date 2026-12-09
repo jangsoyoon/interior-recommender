@@ -23,3 +23,9 @@ dependencies {
 springBoot {
     mainClass.set("com.swacademy.interior.InteriorApplicationKt")
 }
+
+// bootRun 의 기준 폴더를 저장소 맨 위로: 상대 경로 설정(./data/photos 등)이 실행 방법과 상관없이 같은 곳을 가리키게.
+// (기본값은 bootstrap 모듈 폴더라 사진이 bootstrap/data/photos 에 쌓여 워커가 찾지 못했다)
+tasks.named<org.springframework.boot.gradle.tasks.run.BootRun>("bootRun") {
+    workingDir = rootProject.projectDir
+}
