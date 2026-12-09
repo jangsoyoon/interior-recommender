@@ -12,5 +12,6 @@ include(
     ":adapter:out-queue",
     ":adapter:out-mail",
     ":adapter:out-security",
+    ":adapter:out-oauth",
     ":bootstrap",
 )

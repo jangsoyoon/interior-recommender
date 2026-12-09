@@ -12,6 +12,7 @@ import com.swacademy.interior.member.application.port.out.MemberIdentityReposito
 import com.swacademy.interior.member.application.port.out.MemberRepository
 import com.swacademy.interior.member.application.port.out.PasswordCredentialRepository
 import com.swacademy.interior.member.application.port.out.SecretHasherPort
+import com.swacademy.interior.member.application.port.out.SocialUnlinkPort
 import com.swacademy.interior.member.application.port.out.VerificationMailPort
 import com.swacademy.interior.member.domain.AuthProvider
 import com.swacademy.interior.member.domain.Email
@@ -50,6 +51,7 @@ class EmailAccountService(
     private val verifications: EmailVerificationRepository,
     private val hasher: SecretHasherPort,
     private val mail: VerificationMailPort,
+    private val socialUnlink: SocialUnlinkPort,
 ) : EmailVerificationUseCase, EmailAccountUseCase, LoginMethodUseCase {
 
     private val random = SecureRandom()
@@ -142,15 +144,16 @@ class EmailAccountService(
         if (existing?.memberId == memberId) return // 이미 내 것
         if (identities.findByMemberId(memberId).any { it.provider == provider }) throw MemberException.AlreadyLinked(provider)
 
-        if (existing != null) {
-            val other = members.findById(existing.memberId)
-            val otherRemaining = loginMethodCount(existing.memberId) - 1
-            if (!takeOver) throw MemberException.IdentityInUse(provider, other?.nickname.orEmpty(), otherRemaining > 0)
-            identities.delete(existing)
-            // 들어갈 방법이 없어진 계정은 탈퇴 처리 (닉네임을 비우고, 남은 로그인 정보도 없다)
-            if (otherRemaining == 0 && other != null && other.isActive()) other.withdraw()
+        if (existing == null) {
+            identities.save(MemberIdentity.link(memberId, provider, providerSubject))
+            return
         }
-        identities.save(MemberIdentity.link(memberId, provider, providerSubject))
+        val other = members.findById(existing.memberId)
+        val otherRemaining = loginMethodCount(existing.memberId) - 1
+        if (!takeOver) throw MemberException.IdentityInUse(provider, other?.nickname.orEmpty(), otherRemaining > 0)
+        existing.transferTo(memberId)
+        // 들어갈 방법이 없어진 계정은 탈퇴 처리 (닉네임을 비우고, 남은 로그인 정보도 없다)
+        if (otherRemaining == 0 && other != null && other.isActive()) other.withdraw()
     }
 
     private fun loginMethodCount(memberId: String): Int =
@@ -162,6 +165,7 @@ class EmailAccountService(
             ?: throw MemberException.NotLinked(provider)
         if (loginMethodCount(memberId) - 1 < 1) throw MemberException.LastLoginMethod()
         identities.delete(target)
+        socialUnlink.unlink(target.provider, target.providerSubject)
     }
 
     override fun addEmail(memberId: String, command: AddEmailCommand) {

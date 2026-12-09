@@ -59,6 +59,19 @@ class MemberPersistenceIntegrationTest {
     }
 
     @Test
+    fun `간편 로그인을 다른 회원으로 옮기면 주인만 바뀌고 유일 제약에 걸리지 않는다`() {
+        val subject = subject()
+        val old = members.save(Member.join(AuthProvider.GOOGLE, nick("예전계정")))
+        val me = members.save(Member.joinWithEmail(nick("지금계정")))
+        identities.save(MemberIdentity.link(old.id, AuthProvider.GOOGLE, subject))
+
+        tx.executeWithoutResult { identities.findByProviderAndProviderSubject(AuthProvider.GOOGLE, subject)!!.transferTo(me.id) }
+
+        assertThat(identities.findByProviderAndProviderSubject(AuthProvider.GOOGLE, subject)!!.memberId).isEqualTo(me.id)
+        assertThat(identities.findByMemberId(old.id)).isEmpty()
+    }
+
+    @Test
     fun `이메일 로그인 정보는 이메일로 찾고, 같은 이메일은 두 번 저장되지 않는다`() {
         val email = "${subject().take(8)}@example.com"
         val member = members.save(Member.joinWithEmail(nick("오트밀하우스")))

@@ -10,6 +10,7 @@ import com.swacademy.interior.member.application.fake.FakeAnonymousLinkRepositor
 import com.swacademy.interior.member.application.fake.FakeCredentialRepository
 import com.swacademy.interior.member.application.fake.FakeIdentityRepository
 import com.swacademy.interior.member.application.fake.FakeMemberRepository
+import com.swacademy.interior.member.application.fake.FakeSocialUnlink
 import com.swacademy.interior.member.application.service.MemberService
 import com.swacademy.interior.member.domain.AuthProvider
 import com.swacademy.interior.member.domain.Member
@@ -25,7 +26,8 @@ class MemberUseCaseTest {
     private val links = FakeAnonymousLinkRepository()
     private val identities = FakeIdentityRepository()
     private val credentials = FakeCredentialRepository()
-    private val service = MemberService(members, links, identities, credentials)
+    private val socialUnlink = FakeSocialUnlink()
+    private val service = MemberService(members, links, identities, credentials, socialUnlink)
     private val signIn: SignInUseCase = service
     private val manage: ManageMemberUseCase = service
     private val linker: LinkAnonymousHistoryUseCase = service
@@ -60,6 +62,7 @@ class MemberUseCaseTest {
 
         assertThat(again.id).isNotEqualTo(old.id)
         assertThat(identities.findByMemberId(old.id)).isEmpty()
+        assertThat(socialUnlink.unlinked).containsExactly(AuthProvider.KAKAO to "12345")
         assertThatThrownBy { manage.get(old.id) }.isInstanceOf(MemberException.Withdrawn::class.java)
     }
 

@@ -6,6 +6,7 @@ import com.swacademy.interior.member.application.fake.FakeHasher
 import com.swacademy.interior.member.application.fake.FakeIdentityRepository
 import com.swacademy.interior.member.application.fake.FakeMail
 import com.swacademy.interior.member.application.fake.FakeMemberRepository
+import com.swacademy.interior.member.application.fake.FakeSocialUnlink
 import com.swacademy.interior.member.application.fake.FakeVerificationRepository
 import com.swacademy.interior.member.application.port.`in`.AddEmailCommand
 import com.swacademy.interior.member.application.port.`in`.EmailAccountUseCase
@@ -34,9 +35,10 @@ class EmailAccountUseCaseTest {
     private val credentials = FakeCredentialRepository()
     private val verifications = FakeVerificationRepository()
     private val mail = FakeMail()
+    private val socialUnlink = FakeSocialUnlink()
 
-    private val emailService = EmailAccountService(members, identities, credentials, verifications, FakeHasher(), mail)
-    private val memberService = MemberService(members, FakeAnonymousLinkRepository(), identities, credentials)
+    private val emailService = EmailAccountService(members, identities, credentials, verifications, FakeHasher(), mail, socialUnlink)
+    private val memberService = MemberService(members, FakeAnonymousLinkRepository(), identities, credentials, socialUnlink)
 
     private val verification: EmailVerificationUseCase = emailService
     private val accounts: EmailAccountUseCase = emailService
@@ -204,6 +206,7 @@ class EmailAccountUseCaseTest {
 
         methods.linkSocial(me.id, AuthProvider.GOOGLE, "google-1", takeOver = true)
 
+        assertThat(socialUnlink.unlinked).isEmpty() // 옮기기는 연결을 끊지 않는다
         assertThat(social.signIn(SignInCommand(AuthProvider.GOOGLE, "google-1", null)).id).isEqualTo(me.id)
         assertThatThrownBy { manage.get(old.id) }.isInstanceOf(MemberException.Withdrawn::class.java)
     }
@@ -240,6 +243,7 @@ class EmailAccountUseCaseTest {
         methods.unlinkSocial(member.id, AuthProvider.KAKAO)
 
         assertThat(methods.loginMethods(member.id).socialProviders).isEmpty()
+        assertThat(socialUnlink.unlinked).containsExactly(AuthProvider.KAKAO to "kakao-1") // 카카오 쪽 연결도 끊었다
         // 끊은 카카오로 다시 로그인하면 새 회원
         assertThat(social.signIn(SignInCommand(AuthProvider.KAKAO, "kakao-1", null)).id).isNotEqualTo(member.id)
     }
@@ -251,6 +255,7 @@ class EmailAccountUseCaseTest {
 
         manage.withdraw(member.id)
         verifications.ageAll()
+        assertThat(socialUnlink.unlinked).containsExactly(AuthProvider.GOOGLE to "google-1") // 구글은 어댑터가 건너뛴다
 
         assertThatThrownBy { accounts.signIn(email, password) }.isInstanceOf(MemberException.InvalidCredentials::class.java)
         assertThat(signUp(nickname = "다시가입").id).isNotEqualTo(member.id)

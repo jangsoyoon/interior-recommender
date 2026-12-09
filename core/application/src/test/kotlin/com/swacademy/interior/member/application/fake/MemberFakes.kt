@@ -88,6 +88,14 @@ class FakeHasher : SecretHasherPort {
     override fun matches(raw: String, hash: String): Boolean = hash == "hashed:$raw"
 }
 
+/** 제공자 쪽 연결 끊기 요청을 모아 둔다 */
+class FakeSocialUnlink : com.swacademy.interior.member.application.port.out.SocialUnlinkPort {
+    val unlinked = mutableListOf<Pair<AuthProvider, String>>()
+    override fun unlink(provider: AuthProvider, providerSubject: String) {
+        unlinked += provider to providerSubject
+    }
+}
+
 /** 보낸 메일을 모아 둔다. 테스트는 여기서 코드를 꺼낸다 */
 class FakeMail : VerificationMailPort {
     val sent = mutableListOf<Triple<String, String, VerificationPurpose>>()

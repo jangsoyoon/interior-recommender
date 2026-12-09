@@ -46,8 +46,7 @@ class MemberIdentity private constructor(
     @Column(name = "identity_id")
     val id: String,
 
-    @Column(name = "member_id", nullable = false)
-    val memberId: String,
+    memberId: String,
 
     @Enumerated(EnumType.STRING)
     @Column(name = "provider", nullable = false)
@@ -57,9 +56,26 @@ class MemberIdentity private constructor(
     @Column(name = "provider_subject", nullable = false)
     val providerSubject: String,
 
-    @Column(name = "linked_at", nullable = false)
-    val linkedAt: Instant,
+    linkedAt: Instant,
 ) {
+    @Column(name = "member_id", nullable = false)
+    var memberId: String = memberId
+        protected set
+
+    @Column(name = "linked_at", nullable = false)
+    var linkedAt: Instant = linkedAt
+        protected set
+
+    /**
+     * 이 간편 로그인을 다른 회원으로 옮긴다 (계정 연결의 "이 계정으로 옮기기").
+     * 지우고 새로 만들지 않고 주인만 바꾼다: 같은 (제공자, 번호)를 지우고 넣으면 DB 반영 순서(INSERT → DELETE) 때문에 유일 제약에 걸린다
+     */
+    fun transferTo(newMemberId: String, at: Instant = Instant.now()) {
+        require(newMemberId.isNotBlank()) { "회원 번호가 비어 있습니다" }
+        memberId = newMemberId
+        linkedAt = at
+    }
+
     override fun equals(other: Any?): Boolean = other is MemberIdentity && other.id == id
     override fun hashCode(): Int = id.hashCode()
 
