@@ -51,6 +51,7 @@ class HeaderOrCookieSessionIdResolver(
         val APP_LOGIN_PATHS = setOf(
             "/api/v1/auth/kakao", "/api/v1/auth/google", "/api/v1/auth/dev",
             "/api/v1/auth/kakao/web",  // Flutter 웹(개발 확인용)도 앱처럼 토큰을 본문으로 받는다
+            "/api/v1/auth/email/sign-up", "/api/v1/auth/email/sign-in",  // 앱 이메일 가입·로그인 (웹은 /api/v1/auth/web/email/...)
         )
 
         fun isApp(request: HttpServletRequest): Boolean =

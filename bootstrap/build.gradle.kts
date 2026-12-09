@@ -11,6 +11,8 @@ dependencies {
     implementation(project(":adapter:out-embedding"))
     implementation(project(":adapter:out-storage"))
     implementation(project(":adapter:out-queue"))
+    implementation(project(":adapter:out-mail"))
+    implementation(project(":adapter:out-security"))
     implementation("org.springframework.boot:spring-boot-starter-actuator")
     // 로그인 세션을 Redis에 (Spring Boot 자동 설정, application.yml 의 spring.session). 버전은 Spring Boot BOM이 정한다
     implementation("org.springframework.boot:spring-boot-starter-session-data-redis")

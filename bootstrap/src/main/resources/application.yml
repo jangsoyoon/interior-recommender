@@ -74,6 +74,28 @@ interior:
     kakao-client-secret: ${INTERIOR_KAKAO_CLIENT_SECRET:}
     # 로그인 후 돌아올 웹 화면 주소. 카카오 콘솔 > REST API 키 > 카카오 로그인 리다이렉트 URI 에 같은 값 등록. 쉼표로 여러 개
     kakao-web-redirect-uris: ${INTERIOR_KAKAO_WEB_REDIRECT_URIS:}
+    # "카카오 계정에서도 로그아웃" 후 돌아올 웹 주소. 카카오 콘솔의 로그아웃 리다이렉트 URI 에 같은 값 등록. 쉼표로 여러 개
+    kakao-web-logout-redirect-uris: ${INTERIOR_KAKAO_WEB_LOGOUT_REDIRECT_URIS:}
+  mail:
+    # 인증 코드 메일의 보내는 사람. SMTP 서버 설정(spring.mail.*)이 없으면 메일 대신 서버 로그에 코드를 찍는다 (로컬 개발용)
+    from: ${INTERIOR_MAIL_FROM:}
+    from-name: 룸메이트
+
+# 인증 코드 메일 (SMTP). 값은 환경 변수로만 넣는다. 호스트를 비우면 메일을 보내지 않고 로그에 코드를 찍는다
+#   Gmail: smtp.gmail.com / 587 / 구글 계정 / 앱 비밀번호(2단계 인증 후 발급)
+#   네이버: smtp.naver.com / 587 / 네이버 아이디 / 비밀번호(또는 앱 비밀번호), 메일 설정에서 SMTP 사용
+spring.mail:
+  host: ${INTERIOR_MAIL_HOST:}
+  port: ${INTERIOR_MAIL_PORT:587}
+  username: ${INTERIOR_MAIL_USERNAME:}
+  password: ${INTERIOR_MAIL_PASSWORD:}
+  properties:
+    mail.smtp.auth: true
+    mail.smtp.starttls.enable: true
+    mail.smtp.starttls.required: true
+    mail.smtp.connectiontimeout: 5000
+    mail.smtp.timeout: 5000
+    mail.smtp.writetimeout: 5000
 
 management:
   endpoints:

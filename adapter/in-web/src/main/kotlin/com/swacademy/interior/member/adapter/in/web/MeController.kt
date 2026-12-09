@@ -2,6 +2,9 @@ package com.swacademy.interior.member.adapter.`in`.web
 
 import com.swacademy.interior.member.application.port.`in`.LinkAnonymousHistoryUseCase
 import com.swacademy.interior.member.application.port.`in`.ManageMemberUseCase
+import com.swacademy.interior.member.application.port.`in`.NicknameCheck
+import com.swacademy.interior.member.application.port.`in`.NicknameCheckUseCase
+import org.springframework.web.bind.annotation.RequestParam
 import com.swacademy.interior.member.domain.Member
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.validation.Valid
@@ -56,13 +59,24 @@ class MeController(
     ): AnonymousLinkResponse = AnonymousLinkResponse(linker.link(principal.memberId, request.anonymousId))
 }
 
-/** 로그인 없이 볼 수 있는 인증 정보: 켜져 있는 로그인 방법 (화면이 버튼을 그릴 때) */
+/** 로그인 없이 볼 수 있는 인증 정보: 켜져 있는 로그인 방법 (화면이 버튼을 그릴 때), 닉네임 확인 */
 @RestController
 @RequestMapping("/api/v1/auth")
 class AuthInfoController(
     private val clients: ObjectProvider<ClientRegistrationRepository>,
     private val environment: Environment,
+    private val nicknameCheck: NicknameCheckUseCase,
 ) {
+    /**
+     * 닉네임을 쓸 수 있는지 (가입·변경 화면이 입력하는 동안). 로그인했으면 자기 닉네임은 쓸 수 있다고 답한다.
+     * → { valid, available, reason }
+     */
+    @GetMapping("/nickname-check")
+    fun checkNickname(
+        @RequestParam nickname: String,
+        @AuthenticationPrincipal principal: MemberPrincipal?,
+    ): NicknameCheck = nicknameCheck.check(nickname, principal?.memberId)
+
     @GetMapping("/providers")
     fun providers(): List<ProviderResponse> {
         val registrations = (clients.ifAvailable as? Iterable<*>)?.filterIsInstance<ClientRegistration>().orEmpty()
@@ -81,7 +95,8 @@ data class MeResponse(
     val interactionKey: String,
 )
 
-fun Member.toResponse() = MeResponse(nickname, provider.name, joinedAt, interactionKey())
+/** provider: 처음 가입한 방법 (KAKAO / GOOGLE / DEV / EMAIL). 지금 연결된 방법은 /api/v1/me/login-methods */
+fun Member.toResponse() = MeResponse(nickname, joinedVia.name, joinedAt, interactionKey())
 
 data class RenameRequest(
     @field:NotBlank @field:Size(min = 2, max = 20)

@@ -69,6 +69,8 @@ data class AppLoginProperties(
     val kakaoClientSecret: String? = null,
     /** 웹 카카오 로그인: 로그인 후 돌아올 화면 주소들. 콘솔의 카카오 로그인 리다이렉트 URI 와 같아야 한다 */
     val kakaoWebRedirectUris: List<String> = emptyList(),
+    /** 웹 카카오 계정 로그아웃 후 돌아올 주소들. 콘솔의 로그아웃 리다이렉트 URI 와 같아야 한다 */
+    val kakaoWebLogoutRedirectUris: List<String> = emptyList(),
 )
 
 @Configuration
@@ -225,9 +227,14 @@ class ProviderLogin(
     }
 
     fun signIn(provider: AuthProvider, token: String): Member {
-        val verifier = verifiers[provider]?.takeIf { it.enabled() } ?: throw AppLoginException.ProviderDisabled(provider)
-        val identity = verifier.verify(token)
+        val identity = verify(provider, token)
         return signIn.signIn(SignInCommand(provider, identity.subject, identity.nickname))
+    }
+
+    /** 토큰만 확인한다 (계정 연결: 로그인하지 않고 지금 회원에 붙인다) */
+    fun verify(provider: AuthProvider, token: String): VerifiedIdentity {
+        val verifier = verifiers[provider]?.takeIf { it.enabled() } ?: throw AppLoginException.ProviderDisabled(provider)
+        return verifier.verify(token)
     }
 }
 
@@ -254,6 +261,11 @@ class AppLoginController(
 
     /** 브라우저 카카오 로그인 화면 주소 (웹·Flutter 웹 공통). 화면이 만든 state 를 그대로 붙여 주고, 돌아왔을 때 화면이 확인한다 */
     /** forceLogin=true 면 카카오 로그인 상태와 상관없이 아이디 입력 화면부터 (다른 카카오 계정으로 로그인) */
+    /** 브라우저의 카카오 로그인까지 끊는 주소 ("카카오 계정에서도 로그아웃", 공용 PC). 우리 세션 로그아웃은 /api/v1/logout */
+    @GetMapping("/kakao/web/logout-url")
+    fun kakaoWebLogoutUrl(@RequestParam redirectUri: String): KakaoAuthorizeUrlResponse =
+        KakaoAuthorizeUrlResponse(kakaoWeb.logoutUrl(redirectUri))
+
     @GetMapping("/kakao/web/authorize-url")
     fun kakaoWebAuthorizeUrl(
         @RequestParam redirectUri: String,

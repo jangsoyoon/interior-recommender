@@ -31,7 +31,7 @@ class BoardPersistenceIntegrationTest {
     @Autowired lateinit var tx: TransactionTemplate
     @Autowired lateinit var jdbc: JdbcTemplate
 
-    private fun member(): String = members.save(Member.join(AuthProvider.KAKAO, UUID.randomUUID().toString(), "보드주인")).id
+    private fun member(): String = members.save(Member.join(AuthProvider.KAKAO, "보드주인" + UUID.randomUUID().toString().take(8))).id
 
     private fun pinsOf(boardId: String): List<String> =
         tx.execute { boards.findById(boardId)!!.pins().map { it.itemId } }!!

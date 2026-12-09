@@ -43,6 +43,14 @@ class KakaoWebLogin(
         return buildAuthorizeUrl(key, redirectUri, state, forceLogin)
     }
 
+    /** 카카오 계정 로그아웃 주소. 카카오가 브라우저의 카카오 로그인을 끊고 redirectUri 로 돌려보낸다 */
+    fun logoutUrl(redirectUri: String): String {
+        val key = restApiKey()
+        if (redirectUri !in properties.kakaoWebLogoutRedirectUris) throw AppLoginException.RedirectNotAllowed(redirectUri)
+        fun enc(value: String) = URLEncoder.encode(value, StandardCharsets.UTF_8)
+        return "$KAUTH/oauth/logout?client_id=${enc(key)}&logout_redirect_uri=${enc(redirectUri)}"
+    }
+
     /** @return 카카오 액세스 토큰 */
     fun exchange(code: String, redirectUri: String): String {
         val key = restApiKey()

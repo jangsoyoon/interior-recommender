@@ -25,9 +25,9 @@ class BrowseFollowingUseCaseTest {
     private val useCase: BrowseFollowingUseCase = FollowingBoardsService(boards, products, follows)
 
     private val me = "member-me"
-    private val wood = Member.join(AuthProvider.DEV, "dev:wood", "나무결집")
-    private val sage = Member.join(AuthProvider.DEV, "dev:sage", "세이지룸")
-    private val stranger = Member.join(AuthProvider.DEV, "dev:stranger", "모르는사람")
+    private val wood = Member.join(AuthProvider.DEV, "나무결집")
+    private val sage = Member.join(AuthProvider.DEV, "세이지룸")
+    private val stranger = Member.join(AuthProvider.DEV, "모르는사람")
 
     private fun board(owner: Member, title: String, public: Boolean = true, kind: BoardKind = BoardKind.HOME): Board =
         boards.save(Board.create(owner.id, kind, title).apply { if (public) publish() })

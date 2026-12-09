@@ -10,5 +10,7 @@ include(
     ":adapter:out-embedding",
     ":adapter:out-storage",
     ":adapter:out-queue",
+    ":adapter:out-mail",
+    ":adapter:out-security",
     ":bootstrap",
 )

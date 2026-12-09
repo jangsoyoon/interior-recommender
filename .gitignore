@@ -12,3 +12,7 @@ build/
 # 업로드된 사진 (로컬 개발용 저장 폴더)
 data/
 bootrun.log
+
+# DB 백업 (회원 데이터 포함, 커밋 금지)
+*.sql.bak
+before_*.sql

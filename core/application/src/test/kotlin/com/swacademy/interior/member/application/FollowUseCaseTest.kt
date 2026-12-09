@@ -8,6 +8,7 @@ import com.swacademy.interior.member.domain.AuthProvider
 import com.swacademy.interior.member.domain.Follow
 import com.swacademy.interior.member.domain.Member
 import com.swacademy.interior.member.domain.MemberException
+import com.swacademy.interior.member.domain.MemberStatus
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
@@ -18,7 +19,7 @@ class FollowUseCaseTest {
     private val members = FollowTestMemberRepository()
     private val useCase: FollowUseCase = FollowService(members, FollowTestRepository())
 
-    private fun member(name: String): Member = members.save(Member.join(AuthProvider.DEV, "dev:$name", name))
+    private fun member(name: String): Member = members.save(Member.join(AuthProvider.DEV, name))
 
     private val me = member("나")
     private val wood = member("나무결집")
@@ -80,9 +81,9 @@ private class FollowTestMemberRepository : MemberRepository {
     private val saved = linkedMapOf<String, Member>()
     override fun save(member: Member): Member = member.also { saved[it.id] = it }
     override fun findById(id: String): Member? = saved[id]
-    override fun findByProviderAndProviderSubject(provider: AuthProvider, providerSubject: String): Member? =
-        saved.values.firstOrNull { it.provider == provider && it.providerSubject == providerSubject }
     override fun findAllByIdIn(ids: Collection<String>): List<Member> = saved.values.filter { it.id in ids }
+    override fun findFirstByNicknameIgnoreCaseAndStatus(nickname: String, status: MemberStatus): Member? =
+        saved.values.firstOrNull { it.nickname.equals(nickname, ignoreCase = true) && it.status == status }
 }
 
 /** 팔로우한 시각이 같아도 순서가 정해지게, 저장한 순서를 시각처럼 쓴다 */

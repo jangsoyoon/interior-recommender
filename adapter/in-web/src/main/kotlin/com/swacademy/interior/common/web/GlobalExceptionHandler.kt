@@ -3,6 +3,7 @@ package com.swacademy.interior.common.web
 import com.swacademy.interior.analysis.domain.RoomAnalysisException
 import com.swacademy.interior.board.domain.BoardException
 import com.swacademy.interior.member.adapter.`in`.web.AppLoginException
+import com.swacademy.interior.member.application.port.out.MailDeliveryFailed
 import com.swacademy.interior.member.domain.MemberException
 import com.swacademy.interior.recommendation.domain.RecommendationException
 import org.slf4j.LoggerFactory
@@ -40,6 +41,16 @@ class GlobalExceptionHandler {
         is MemberException.NotFound -> problem(ErrorCode.MEMBER_NOT_FOUND, e.message)
         is MemberException.Withdrawn -> problem(ErrorCode.MEMBER_WITHDRAWN, e.message)
         is MemberException.CannotFollowSelf -> problem(ErrorCode.MEMBER_CANNOT_FOLLOW_SELF, e.message)
+        is MemberException.EmailAlreadyUsed -> problem(ErrorCode.MEMBER_EMAIL_IN_USE, e.message)
+        is MemberException.NicknameTaken -> problem(ErrorCode.MEMBER_NICKNAME_TAKEN, e.message)
+        is MemberException.InvalidCredentials -> problem(ErrorCode.AUTH_BAD_CREDENTIALS, e.message)
+        is MemberException.AccountLocked -> problem(ErrorCode.AUTH_LOCKED, e.message)
+        is MemberException.VerificationFailed -> problem(ErrorCode.AUTH_VERIFICATION_FAILED, e.message)
+        is MemberException.VerificationTooFrequent -> problem(ErrorCode.AUTH_TOO_FREQUENT, e.message)
+        is MemberException.IdentityInUse -> problem(ErrorCode.MEMBER_IDENTITY_IN_USE, e.message)
+        is MemberException.AlreadyLinked -> problem(ErrorCode.MEMBER_ALREADY_LINKED, e.message)
+        is MemberException.LastLoginMethod -> problem(ErrorCode.MEMBER_LAST_LOGIN_METHOD, e.message)
+        is MemberException.NotLinked -> problem(ErrorCode.MEMBER_NOT_LINKED, e.message)
     }
 
     @ExceptionHandler(AppLoginException::class)
@@ -59,6 +70,10 @@ class GlobalExceptionHandler {
         is BoardException.PhotoNotAnalyzed -> problem(ErrorCode.BOARD_PHOTO_NOT_ANALYZED, e.message)
         is BoardException.PieceNotFound -> problem(ErrorCode.BOARD_PIECE_NOT_FOUND, e.message)
     }
+
+    /** 메일 서버 문제. 원인(계정·연결)은 메일 어댑터가 로그에 남겼다 */
+    @ExceptionHandler(MailDeliveryFailed::class)
+    fun handleMail(e: MailDeliveryFailed): ProblemDetail = problem(ErrorCode.AUTH_MAIL_FAILED, null)
 
     /** 도메인의 상태 전환 규칙 위반 (예: 이미 완료된 분석을 다시 완료) */
     @ExceptionHandler(IllegalStateException::class)

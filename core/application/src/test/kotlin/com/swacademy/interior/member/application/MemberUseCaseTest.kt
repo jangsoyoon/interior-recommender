@@ -3,12 +3,14 @@ package com.swacademy.interior.member.application
 import com.swacademy.interior.member.application.port.`in`.LinkAnonymousHistoryUseCase
 import com.swacademy.interior.member.application.port.`in`.ManageMemberUseCase
 import com.swacademy.interior.member.application.port.`in`.MemberDirectoryUseCase
+import com.swacademy.interior.member.application.port.`in`.NicknameCheckUseCase
 import com.swacademy.interior.member.application.port.`in`.SignInCommand
 import com.swacademy.interior.member.application.port.`in`.SignInUseCase
-import com.swacademy.interior.member.application.port.out.AnonymousLinkRepository
-import com.swacademy.interior.member.application.port.out.MemberRepository
+import com.swacademy.interior.member.application.fake.FakeAnonymousLinkRepository
+import com.swacademy.interior.member.application.fake.FakeCredentialRepository
+import com.swacademy.interior.member.application.fake.FakeIdentityRepository
+import com.swacademy.interior.member.application.fake.FakeMemberRepository
 import com.swacademy.interior.member.application.service.MemberService
-import com.swacademy.interior.member.domain.AnonymousLink
 import com.swacademy.interior.member.domain.AuthProvider
 import com.swacademy.interior.member.domain.Member
 import com.swacademy.interior.member.domain.MemberException
@@ -21,7 +23,9 @@ class MemberUseCaseTest {
 
     private val members = FakeMemberRepository()
     private val links = FakeAnonymousLinkRepository()
-    private val service = MemberService(members, links)
+    private val identities = FakeIdentityRepository()
+    private val credentials = FakeCredentialRepository()
+    private val service = MemberService(members, links, identities, credentials)
     private val signIn: SignInUseCase = service
     private val manage: ManageMemberUseCase = service
     private val linker: LinkAnonymousHistoryUseCase = service
@@ -55,6 +59,7 @@ class MemberUseCaseTest {
         val again = signIn.signIn(kakao())
 
         assertThat(again.id).isNotEqualTo(old.id)
+        assertThat(identities.findByMemberId(old.id)).isEmpty()
         assertThatThrownBy { manage.get(old.id) }.isInstanceOf(MemberException.Withdrawn::class.java)
     }
 
@@ -63,6 +68,43 @@ class MemberUseCaseTest {
         val member = signIn.signIn(kakao())
 
         assertThat(manage.rename(member.id, "오트밀하우스").nickname).isEqualTo("오트밀하우스")
+    }
+
+    @Test
+    fun `다른 회원이 쓰는 닉네임으로는 바꿀 수 없다 (대소문자 구분 없이), 자기 닉네임은 괜찮다`() {
+        val wood = signIn.signIn(kakao(subject = "a", nickname = "WoodHouse"))
+        val me = signIn.signIn(kakao(subject = "b", nickname = "오트밀하우스"))
+
+        assertThatThrownBy { manage.rename(me.id, "woodhouse") }.isInstanceOf(MemberException.NicknameTaken::class.java)
+        assertThat(manage.rename(wood.id, "woodhouse").nickname).isEqualTo("woodhouse")
+    }
+
+    @Test
+    fun `간편 로그인 닉네임이 이미 있으면 숫자를 붙여 가입한다`() {
+        val first = signIn.signIn(kakao(subject = "a", nickname = "나무결집"))
+        val second = signIn.signIn(kakao(subject = "b", nickname = "나무결집"))
+
+        assertThat(first.nickname).isEqualTo("나무결집")
+        assertThat(second.nickname).startsWith("나무결집").hasSize("나무결집".length + 4)
+    }
+
+    @Test
+    fun `탈퇴한 회원의 닉네임은 다시 쓸 수 있다`() {
+        val gone = signIn.signIn(kakao(subject = "a", nickname = "나무결집"))
+        manage.withdraw(gone.id)
+
+        assertThat(signIn.signIn(kakao(subject = "b", nickname = "나무결집")).nickname).isEqualTo("나무결집")
+    }
+
+    @Test
+    fun `닉네임 확인은 규칙 위반 이유와 사용 가능 여부를 알려 준다`() {
+        val wood = signIn.signIn(kakao(subject = "a", nickname = "나무결집"))
+        val check: NicknameCheckUseCase = service
+
+        assertThat(check.check("!!", null).valid).isFalse()
+        assertThat(check.check("나무결집", null).available).isFalse()
+        assertThat(check.check("나무결집", wood.id).available).isTrue()
+        assertThat(check.check("세이지룸", null).available).isTrue()
     }
 
     @Test
@@ -100,25 +142,4 @@ class MemberUseCaseTest {
         assertThat(directory.activeNicknames(listOf(active.id, gone.id, "nope"))).containsExactlyEntriesOf(mapOf(active.id to "나무결집"))
         assertThat(directory.activeNicknames(emptyList())).isEmpty()
     }
-}
-
-private class FakeMemberRepository : MemberRepository {
-    val saved = linkedMapOf<String, Member>()
-
-    override fun save(member: Member): Member = member.also { saved[it.id] = it }
-
-    override fun findById(id: String): Member? = saved[id]
-
-    override fun findByProviderAndProviderSubject(provider: AuthProvider, providerSubject: String): Member? =
-        saved.values.firstOrNull { it.provider == provider && it.providerSubject == providerSubject }
-
-    override fun findAllByIdIn(ids: Collection<String>): List<Member> = saved.values.filter { it.id in ids }
-}
-
-private class FakeAnonymousLinkRepository : AnonymousLinkRepository {
-    val saved = linkedMapOf<String, AnonymousLink>()
-
-    override fun save(link: AnonymousLink): AnonymousLink = link.also { saved[it.anonymousId] = it }
-
-    override fun findById(anonymousId: String): AnonymousLink? = saved[anonymousId]
 }
