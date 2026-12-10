@@ -21,6 +21,7 @@ import com.swacademy.interior.recommendation.domain.Audience
 import com.swacademy.interior.recommendation.domain.Category
 import com.swacademy.interior.recommendation.domain.PieceSource
 import com.swacademy.interior.recommendation.domain.PriceTier
+import com.swacademy.interior.recommendation.domain.ProductId
 import com.swacademy.interior.recommendation.domain.RecommendationException
 import com.swacademy.interior.recommendation.domain.RoomContext
 import com.swacademy.interior.recommendation.domain.RoomPiece
@@ -54,6 +55,7 @@ class RecommendRoomSetUseCaseTest {
         RecommendForRoomService(products, rooms, images, scoring, likes, taste),
         RecommendCompatibleItemsService(products, complements, images, rooms, scoring, likes, taste),
         FindSimilarProductsService(products, images, scoring),
+        products,
     )
 
     /** 팜하우스 다이닝 사진. 팜하우스 식탁(PREMIUM)이 중심이 되고, 의자는 사진이 더 비슷한 싼 의자와 같은 가격대 의자가 있다 */
@@ -146,6 +148,7 @@ class RecommendRoomSetUseCaseTest {
             RecommendForRoomService(products, rooms, images, scoring, likes, taste),
             RecommendCompatibleItemsService(products, FakeComplementCategoryRepository(bedroom), images, rooms, scoring, likes, taste),
             FindSimilarProductsService(products, images, scoring),
+        products,
         )
         val premium = PriceTier.PREMIUM
         products.save(
@@ -205,6 +208,7 @@ class RecommendRoomSetUseCaseTest {
             RecommendForRoomService(products, rooms, images, scoring, likes, taste),
             RecommendCompatibleItemsService(products, FakeComplementCategoryRepository(pairs), images, rooms, scoring, likes, taste),
             FindSimilarProductsService(products, images, scoring),
+        products,
         )
     }
 
@@ -272,6 +276,57 @@ class RecommendRoomSetUseCaseTest {
 
         assertThat(set.center.product.category).isEqualTo(TABLES)
         assertThat(set.anyPrice.map { it.category }).containsExactly(CHAIRS)
+    }
+
+    @Test
+    fun `추구미 가구에서 고른 상품을 중심으로, 나머지 추구미 속 가구를 붙인다`() {
+        val useCase = diningRoomWithBedroomMood()
+
+        val set = useCase.recommend(RecommendRoomSetCommand("room-mood", centerProductId = ProductId("BC-dark")))
+
+        assertThat(set.center.product.id.value).isEqualTo("BC-dark")
+        // 책장은 중심이라 빠지고 침대·커튼 (책장에는 정해진 짝 순서가 없어 추구미 사진 속 순서)
+        assertThat(set.anyPrice.map { it.category }).containsExactly(beds, curtains)
+        assertThat(set.centerAlternatives.map { it.product.id.value }).containsExactly("BC-white")
+    }
+
+    @Test
+    fun `고른 중심 상품이 침대면 짝 순서(협탁 먼저)대로 나머지를 놓는다`() {
+        val useCase = diningRoomWithBedroomMood()
+        rooms.completed(
+            "room-mood-2",
+            RoomContext(
+                pieces = listOf(
+                    RoomPiece(curtains, source = PieceSource.MOOD, image = FloatArray(4)),
+                    RoomPiece(nightstands, source = PieceSource.MOOD),
+                    RoomPiece(beds, source = PieceSource.MOOD),
+                ),
+            ),
+        )
+
+        val set = useCase.recommend(RecommendRoomSetCommand("room-mood-2", centerProductId = ProductId("B1")))
+
+        assertThat(set.center.product.id.value).isEqualTo("B1")
+        assertThat(set.anyPrice.map { it.category }).containsExactly(nightstands, curtains)
+    }
+
+    @Test
+    fun `추구미 사진이 없으면 고른 상품을 중심으로 품목 짝 목록대로 붙인다`() {
+        farmhouseDining()
+
+        val set = useCase.recommend(RecommendRoomSetCommand("room-1", centerProductId = ProductId("T2")))
+
+        assertThat(set.center.product.id.value).isEqualTo("T2")
+        assertThat(set.centerAlternatives.map { it.product.id.value }).containsExactly("T1")
+        assertThat(set.anyPrice.map { it.category }).containsExactly(CHAIRS)
+    }
+
+    @Test
+    fun `없는 상품을 중심으로 고르면 ProductNotFound 예외가 난다`() {
+        farmhouseDining()
+
+        assertThatThrownBy { useCase.recommend(RecommendRoomSetCommand("room-1", centerProductId = ProductId("NOPE"))) }
+            .isInstanceOf(RecommendationException.ProductNotFound::class.java)
     }
 
     /** 침실 사진. 어른용 협탁과, 점수는 같고 리뷰가 더 많은 아기방 협탁이 있다 */

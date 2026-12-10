@@ -19,6 +19,7 @@ import org.springframework.format.annotation.DateTimeFormat
 import org.springframework.http.ResponseEntity
 import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
@@ -41,6 +42,10 @@ class CatalogController(
     ): List<ProductSummaryResponse> =
         browseCatalog.search(SearchProductsQuery(query, category?.let(::Category), limit)).map { it.toSummary() }
 
+    /** 상품 상세 화면 */
+    @GetMapping("/products/{itemId}")
+    fun product(@PathVariable itemId: String): ProductDetailResponse = browseCatalog.product(ProductId(itemId)).toDetail()
+
     @GetMapping("/categories/anchors")
     fun anchorCategories(): List<String> = browseCatalog.anchorCategories().map { it.name }
 }
@@ -55,6 +60,39 @@ data class ProductSummaryResponse(
     val ratingCount: Int,
     val styles: Set<String>,
     val colors: Set<String>,
+)
+
+data class ProductDetailResponse(
+    val itemId: String,
+    val name: String,
+    val category: String,
+    val imageUrl: String?,
+    /** 아마존 전체 평점 수 (화면 표시용) */
+    val ratingCount: Int,
+    /** 품목 안 가격대. 가격을 모르면 null */
+    val priceTier: String?,
+    val brand: String?,
+    val styles: Set<String>,
+    val colors: Set<String>,
+    val materials: Set<String>,
+    val finishes: Set<String>,
+    /** 누구를 위한 상품인지: ADULT / KIDS / BABY */
+    val audience: String,
+)
+
+fun Product.toDetail() = ProductDetailResponse(
+    itemId = id.value,
+    name = name,
+    category = category.name,
+    imageUrl = imageUrl,
+    ratingCount = popularity(),
+    priceTier = attributes.priceTier?.name,
+    brand = attributes.brand,
+    styles = attributes.styles,
+    colors = attributes.colors.map { it.name }.toSet(),
+    materials = attributes.materials,
+    finishes = attributes.finishes,
+    audience = audience.name,
 )
 
 fun Product.toSummary() = ProductSummaryResponse(

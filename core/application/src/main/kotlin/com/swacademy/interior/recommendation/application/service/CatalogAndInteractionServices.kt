@@ -11,6 +11,8 @@ import com.swacademy.interior.recommendation.application.port.out.ProductReposit
 import com.swacademy.interior.recommendation.domain.Category
 import com.swacademy.interior.recommendation.domain.InteractionEvent
 import com.swacademy.interior.recommendation.domain.Product
+import com.swacademy.interior.recommendation.domain.RecommendationException
+import com.swacademy.interior.recommendation.domain.ProductId
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 
@@ -25,6 +27,9 @@ class CatalogQueryService(
         productRepository.searchByKeyword(query.keyword?.trim()?.takeIf { it.isNotEmpty() }, query.category, query.limit)
 
     override fun anchorCategories(): List<Category> = complementCategoryRepository.anchorCategories()
+
+    override fun product(id: ProductId): Product =
+        productRepository.findById(id) ?: throw RecommendationException.ProductNotFound(id)
 }
 
 @Service

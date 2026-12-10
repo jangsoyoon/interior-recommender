@@ -2,6 +2,7 @@ package com.swacademy.interior.recommendation.application.port.`in`
 
 import com.swacademy.interior.recommendation.domain.Audience
 import com.swacademy.interior.recommendation.domain.Category
+import com.swacademy.interior.recommendation.domain.ProductId
 import com.swacademy.interior.recommendation.domain.RecommendedItem
 import com.swacademy.interior.recommendation.domain.RoomSetPolicy
 
@@ -32,6 +33,8 @@ data class RecommendRoomSetCommand(
     val roomFor: Audience = Audience.ADULT,
     /** 분위기(추구미) 사진의 가구를 따를 품목. 나머지 품목은 지금 방의 가구를 기준으로 찾는다 */
     val fromMood: Set<Category> = emptySet(),
+    /** 사용자가 직접 고른 중심 상품. 주면 이 상품을 중심으로 세트를 만든다 (없으면 중심도 추천) */
+    val centerProductId: ProductId? = null,
 ) {
     init {
         require(alternatives in 0..10) { "alternatives는 0~10 사이여야 합니다" }

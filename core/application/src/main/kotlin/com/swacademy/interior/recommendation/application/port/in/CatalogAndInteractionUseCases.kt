@@ -3,12 +3,16 @@ package com.swacademy.interior.recommendation.application.port.`in`
 import com.swacademy.interior.recommendation.domain.Category
 import com.swacademy.interior.recommendation.domain.InteractionEvent
 import com.swacademy.interior.recommendation.domain.Product
+import com.swacademy.interior.recommendation.domain.ProductId
 import java.time.LocalDate
 import java.time.ZoneOffset
 
 /** 화면에서 기준 상품을 고르기 위한 카탈로그 조회 */
 interface BrowseCatalogUseCase {
     fun search(query: SearchProductsQuery): List<Product>
+
+    /** 상품 하나 (상세 화면). 없으면 RecommendationException.ProductNotFound */
+    fun product(id: ProductId): Product
 
     /** 기준 상품으로 고를 수 있는 품목 목록 (식탁, 의자, 식기 ...) */
     fun anchorCategories(): List<Category>

@@ -19,6 +19,7 @@ import com.swacademy.interior.recommendation.domain.ProductAttributes
 import com.swacademy.interior.recommendation.domain.ProductId
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
+import com.swacademy.interior.recommendation.domain.RecommendationException
 import org.junit.jupiter.api.Test
 import java.time.Instant
 
@@ -70,6 +71,19 @@ class CatalogAndInteractionUseCaseTest {
         products.save(named("T1", "Table A"), named("T2", "Table B"))
 
         assertThat(catalog.search(SearchProductsQuery(keyword = "   "))).hasSize(2)
+    }
+
+    @Test
+    fun `상품 하나를 번호로 찾는다`() {
+        products.save(named("P1", "Oak Table"))
+
+        assertThat(catalog.product(ProductId("P1")).name).isEqualTo("Oak Table")
+    }
+
+    @Test
+    fun `없는 상품이면 ProductNotFound 예외가 난다`() {
+        assertThatThrownBy { catalog.product(ProductId("NOPE")) }
+            .isInstanceOf(RecommendationException.ProductNotFound::class.java)
     }
 
     @Test

@@ -37,6 +37,15 @@ class RoomSetPolicyTest {
         assertThat(RoomSetPolicy.centerCategoryOf(roomWith(listOf(beds)), emptyList())).isNull()
     }
 
+    @Test
+    fun `고른 중심 가구와 먼저 사는 짝부터, 나머지는 받은 순서대로 놓는다`() {
+        val curtains = Category("Curtains")
+        val nightstands = Category("Nightstands")
+
+        assertThat(RoomSetPolicy.orderAround(beds, listOf(curtains, nightstands, beds))).containsExactly(nightstands, curtains)
+        assertThat(RoomSetPolicy.orderAround(Category("Bookcases"), listOf(curtains, beds))).containsExactly(curtains, beds)
+    }
+
     // ── 세트 구성 ──
 
     private class Piece(val name: String, val scope: String, val score: Double) {

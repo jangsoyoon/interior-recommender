@@ -23,6 +23,16 @@ object RoomSetPolicy {
             ?: anchors.firstOrNull()
     }
 
+    /**
+     * 중심 가구를 정한 뒤 나머지 품목을 보여 줄 순서: 그 중심 가구와 먼저 사는 짝(FURNITURE_PRIORITY)부터,
+     * 나머지는 받은 순서 그대로 (추구미 사진 속 순서)
+     */
+    fun orderAround(center: Category, categories: List<Category>): List<Category> {
+        val priority = FURNITURE_PRIORITY[center].orEmpty()
+        val rest = categories.filterNot { it == center }
+        return priority.filter { it in rest } + rest.filterNot { it in priority }
+    }
+
     /** 세트 기본 크기 (중심 가구 포함). 한눈에 보이는 세트가 되게 가구 위주로 5~6개 */
     const val DEFAULT_SIZE = 6
 

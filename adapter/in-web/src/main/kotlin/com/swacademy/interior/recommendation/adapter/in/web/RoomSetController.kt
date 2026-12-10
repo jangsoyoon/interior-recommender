@@ -1,12 +1,15 @@
 package com.swacademy.interior.recommendation.adapter.`in`.web
 
 import com.swacademy.interior.member.adapter.`in`.web.MemberPrincipal
+import com.swacademy.interior.recommendation.application.port.`in`.FindSimilarToMoodPieceCommand
+import com.swacademy.interior.recommendation.application.port.`in`.FindSimilarToMoodPieceUseCase
 import com.swacademy.interior.recommendation.application.port.`in`.RecommendRoomSetCommand
 import com.swacademy.interior.recommendation.application.port.`in`.RecommendRoomSetUseCase
 import com.swacademy.interior.recommendation.application.port.`in`.RoomSet
 import com.swacademy.interior.recommendation.application.port.`in`.SetPiece
 import com.swacademy.interior.recommendation.domain.Audience
 import com.swacademy.interior.recommendation.domain.Category
+import com.swacademy.interior.recommendation.domain.ProductId
 import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
@@ -20,13 +23,37 @@ import org.springframework.web.bind.annotation.RestController
  *  - center 를 비우면 사진 속 가구를 보고 중심 품목을 고른다 (침실 사진 → 침대)
  *  - size: 중심 가구 포함 세트 크기 (기본 6). categories 를 주면 그 품목만 그 순서대로
  *  - roomFor: adult(기본) / kids / baby. 어른 방에는 아이·아기 상품을 넣지 않는다
- *  - 중심 가구를 바꾸고 싶으면 centerAlternatives 중 하나로 POST /api/v1/recommendations (analysisId 포함)
+ *  - centerProduct: 사용자가 고른 중심 상품. 그 상품을 중심으로 세트를 만든다
+ *
+ * 결과 화면에서 중심 상품을 고르는 목록
+ *  - 추구미 사진 속 가구의 + : GET /{analysisId}/mood-pieces/similar?category=Bookcases (그 가구와 닮은 순)
+ *  - 추구미 사진이 없을 때 품목 칩: GET /api/v1/room-analyses/{analysisId}/recommendations?category=... (내 방에 어울리는 순)
  */
 @RestController
 @RequestMapping("/api/v1/room-analyses")
 class RoomSetController(
     private val recommendRoomSet: RecommendRoomSetUseCase,
+    private val findSimilarToMoodPiece: FindSimilarToMoodPieceUseCase,
 ) {
+    @GetMapping("/{analysisId}/mood-pieces/similar")
+    fun similarToMoodPiece(
+        @PathVariable analysisId: String,
+        @RequestParam category: String,
+        @RequestParam(defaultValue = "12") limit: Int,
+        @RequestParam(defaultValue = "adult") roomFor: String,
+    ): RoomRecommendationResponse {
+        val similar = findSimilarToMoodPiece.find(
+            FindSimilarToMoodPieceCommand(analysisId, Category(category), limit, Audience.of(roomFor))
+        )
+        return RoomRecommendationResponse(
+            recommendationId = similar.recommendationId,
+            modelVersion = similar.modelVersion,
+            analysisId = analysisId,
+            category = similar.category.name,
+            items = similar.items.map { it.toResponse() },
+        )
+    }
+
     @GetMapping("/{analysisId}/set")
     fun set(
         @AuthenticationPrincipal me: MemberPrincipal?,
@@ -39,6 +66,7 @@ class RoomSetController(
         @RequestParam(defaultValue = "adult") roomFor: String,
         /** 추구미(분위기) 사진의 가구를 따를 품목 (예: fromMood=Beds,Bookcases). 없으면 지금 방의 가구를 따른다 */
         @RequestParam(required = false) fromMood: List<String>?,
+        @RequestParam(required = false) centerProduct: String?,
     ): RoomSetResponse = recommendRoomSet.recommend(
         RecommendRoomSetCommand(
             analysisId = analysisId,
@@ -49,6 +77,7 @@ class RoomSetController(
             categories = categories?.filter { it.isNotBlank() }?.map(::Category)?.takeIf { it.isNotEmpty() },
             roomFor = Audience.of(roomFor),
             fromMood = fromMood.orEmpty().filter { it.isNotBlank() }.map(::Category).toSet(),
+            centerProductId = centerProduct?.takeIf { it.isNotBlank() }?.let(::ProductId),
         )
     ).toResponse()
 }
