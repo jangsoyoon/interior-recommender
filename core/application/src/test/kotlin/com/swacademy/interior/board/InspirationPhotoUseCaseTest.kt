@@ -11,6 +11,9 @@ import com.swacademy.interior.analysis.application.port.out.PhotoStoragePort
 import com.swacademy.interior.analysis.application.port.out.RoomAnalysisRepository
 import com.swacademy.interior.analysis.application.port.out.StoredPhoto
 import com.swacademy.interior.analysis.application.service.RoomAnalysisService
+import com.swacademy.interior.analysis.application.service.RoomPhotoService
+import com.swacademy.interior.analysis.application.port.`in`.GetRoomPhotoUseCase
+import com.swacademy.interior.board.application.service.BoardPhotoProtection
 import com.swacademy.interior.analysis.domain.AnalysisStatus
 import com.swacademy.interior.analysis.domain.RoomAnalysis
 import com.swacademy.interior.analysis.domain.RoomAnalysisException
@@ -37,7 +40,9 @@ class InspirationPhotoUseCaseTest {
     private val boards = PhotoTestBoardRepository()
     private val storage = InMemoryPhotoStorage()
     private val queue = RecordingJobQueue()
-    private val analyses = RoomAnalysisService(InMemoryRoomAnalysisRepository(), storage, queue)
+    private val analysisRepository = InMemoryRoomAnalysisRepository()
+    private val analyses = RoomAnalysisService(analysisRepository, storage, queue)
+    private val roomPhoto: GetRoomPhotoUseCase = RoomPhotoService(analysisRepository, storage, BoardPhotoProtection(boards))
 
     private val analysisView: GetRoomAnalysisUseCase = analyses
     private val worker: RecordRoomAnalysisResultUseCase = analyses
@@ -120,6 +125,16 @@ class InspirationPhotoUseCaseTest {
 
         assertThatThrownBy { photos.photo(open.id, secretPhoto.id, other) }
             .isInstanceOf(BoardException.PhotoNotFound::class.java)
+    }
+
+    @Test
+    fun `보드에 붙은 사진은 분석 id만으로는 받을 수 없고 보드 사진 API로만 받는다`() {
+        val board = inspirationBoard()
+        val analysis = upload(board.id)
+
+        assertThatThrownBy { roomPhoto.photo(analysis.id, PhotoKind.ROOM) }
+            .isInstanceOf(RoomAnalysisException.PhotoNotFound::class.java)
+        assertThat(photos.photo(board.id, analysis.id, me).bytes).containsOnly(7)
     }
 
     @Test
@@ -208,6 +223,7 @@ private class PhotoTestBoardRepository : BoardRepository {
     override fun delete(board: Board) {
         store.remove(board.id)
     }
+    override fun existsByPhotosAnalysisId(analysisId: String): Boolean = store.values.any { it.hasPhoto(analysisId) }
 }
 
 private class InMemoryRoomAnalysisRepository : RoomAnalysisRepository {

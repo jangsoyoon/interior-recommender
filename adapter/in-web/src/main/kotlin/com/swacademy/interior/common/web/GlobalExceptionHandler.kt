@@ -34,6 +34,7 @@ class GlobalExceptionHandler {
     fun handleRoomAnalysis(e: RoomAnalysisException): ProblemDetail = when (e) {
         is RoomAnalysisException.NotFound -> problem(ErrorCode.ANALYSIS_NOT_FOUND, e.message)
         is RoomAnalysisException.InvalidPhoto -> problem(ErrorCode.INVALID_PHOTO, e.message)
+        is RoomAnalysisException.PhotoNotFound -> problem(ErrorCode.ANALYSIS_PHOTO_NOT_FOUND, e.message)
     }
 
     @ExceptionHandler(MemberException::class)

@@ -157,4 +157,5 @@ private class FakeBoardRepository : BoardRepository {
     override fun delete(board: Board) {
         store.remove(board.id)
     }
+    override fun existsByPhotosAnalysisId(analysisId: String): Boolean = store.values.any { it.hasPhoto(analysisId) }
 }

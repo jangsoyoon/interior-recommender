@@ -242,4 +242,5 @@ class RoomAnalysis private constructor(
 sealed class RoomAnalysisException(message: String) : RuntimeException(message) {
     class NotFound(val analysisId: String) : RoomAnalysisException("분석을 찾을 수 없습니다: $analysisId")
     class InvalidPhoto(reason: String) : RoomAnalysisException(reason)
+    class PhotoNotFound(val analysisId: String, kind: String) : RoomAnalysisException("사진을 찾을 수 없습니다: $analysisId ($kind)")
 }

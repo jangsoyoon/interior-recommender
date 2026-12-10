@@ -20,4 +20,7 @@ interface BoardRepository : Repository<Board, String> {
     fun findByOwnerIdInAndVisibilityOrderByCreatedAtDesc(ownerIds: Collection<String>, visibility: Visibility, limit: Limit): List<Board>
 
     fun delete(board: Board)
+
+    /** 이 분석(사진)이 어떤 보드에든 붙어 있는지 */
+    fun existsByPhotosAnalysisId(analysisId: String): Boolean
 }

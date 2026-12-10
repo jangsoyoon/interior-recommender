@@ -1,15 +1,19 @@
 package com.swacademy.interior.analysis.adapter.`in`.web
 
 import com.swacademy.interior.analysis.application.port.`in`.GetRoomAnalysisUseCase
+import com.swacademy.interior.analysis.application.port.`in`.GetRoomPhotoUseCase
 import com.swacademy.interior.analysis.application.port.`in`.PhotoUpload
 import com.swacademy.interior.analysis.application.port.`in`.RecordRoomAnalysisResultUseCase
 import com.swacademy.interior.analysis.application.port.`in`.RequestRoomAnalysisCommand
 import com.swacademy.interior.analysis.application.port.`in`.RequestRoomAnalysisUseCase
+import com.swacademy.interior.analysis.application.port.out.PhotoKind
 import com.swacademy.interior.analysis.domain.RoomAnalysis
+import com.swacademy.interior.analysis.domain.RoomAnalysisException
 import com.swacademy.interior.analysis.domain.RoomFurniture
 import com.swacademy.interior.analysis.domain.RoomProfile
 import jakarta.validation.Valid
 import jakarta.validation.constraints.NotBlank
+import org.springframework.http.CacheControl
 import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.GetMapping
@@ -22,6 +26,7 @@ import org.springframework.web.bind.annotation.RestController
 import org.springframework.web.multipart.MultipartFile
 import java.net.URI
 import java.time.Instant
+import java.util.concurrent.TimeUnit
 
 /** 사용자용: 공간 사진 분석 요청과 상태 조회 */
 @RestController
@@ -29,6 +34,7 @@ import java.time.Instant
 class RoomAnalysisController(
     private val requestRoomAnalysis: RequestRoomAnalysisUseCase,
     private val getRoomAnalysis: GetRoomAnalysisUseCase,
+    private val getRoomPhoto: GetRoomPhotoUseCase,
 ) {
     /** 분석은 워커가 비동기로 처리하므로 202 Accepted와 조회 주소(Location)를 돌려준다 */
     @PostMapping(consumes = [MediaType.MULTIPART_FORM_DATA_VALUE])
@@ -46,6 +52,21 @@ class RoomAnalysisController(
 
     @GetMapping("/{analysisId}")
     fun get(@PathVariable analysisId: String): RoomAnalysisResponse = getRoomAnalysis.get(analysisId).toResponse()
+
+    /**
+     * 올린 사진 파일 (kind = room | mood). 결과 화면을 새로고침해도 사진을 다시 그리려고.
+     * 분석 id(추측할 수 없는 UUID)를 아는 사람에게만 보인다. 공유 캐시(CDN 등)에는 남기지 않는다 (private)
+     */
+    @GetMapping("/{analysisId}/photos/{kind}")
+    fun photo(@PathVariable analysisId: String, @PathVariable kind: String): ResponseEntity<ByteArray> {
+        val photoKind = PhotoKind.entries.firstOrNull { it.fileStem == kind }
+            ?: throw RoomAnalysisException.PhotoNotFound(analysisId, kind)
+        val photo = getRoomPhoto.photo(analysisId, photoKind)
+        return ResponseEntity.ok()
+            .contentType(MediaType.parseMediaType(photo.contentType))
+            .cacheControl(CacheControl.maxAge(10, TimeUnit.MINUTES).cachePrivate())
+            .body(photo.bytes)
+    }
 
     private fun MultipartFile.toUpload() = PhotoUpload(originalFilename, contentType, bytes)
 }
@@ -133,6 +154,8 @@ data class RoomAnalysisResponse(
     val status: String,
     val profile: RoomProfile?,
     val failureReason: String?,
+    /** 분위기(추구미) 사진을 함께 올렸는지. 웹이 사진 칸을 그릴지 정한다 */
+    val hasMoodPhoto: Boolean,
     val requestedAt: Instant,
     val completedAt: Instant?,
 )
@@ -142,6 +165,7 @@ fun RoomAnalysis.toResponse() = RoomAnalysisResponse(
     status = status.name,
     profile = profile(),
     failureReason = failureReason,
+    hasMoodPhoto = moodPhotoPath != null,
     requestedAt = requestedAt,
     completedAt = completedAt,
 )

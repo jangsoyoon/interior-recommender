@@ -1,5 +1,7 @@
 package com.swacademy.interior.analysis.application.port.`in`
 
+import com.swacademy.interior.analysis.application.port.out.PhotoKind
+import com.swacademy.interior.analysis.application.port.out.StoredPhoto
 import com.swacademy.interior.analysis.domain.RoomAnalysis
 import com.swacademy.interior.analysis.domain.RoomProfile
 
@@ -19,6 +21,15 @@ class PhotoUpload(
     val contentType: String?,
     val bytes: ByteArray,
 )
+
+/**
+ * 분석에 올린 사진(공간·분위기)을 다시 내준다 (결과 화면을 새로고침해도 사진이 보이게).
+ * 보드에 붙은 추구미 사진은 보드의 공개 규칙을 따라야 해서 여기서는 내주지 않는다 (보드 사진 API로만).
+ */
+fun interface GetRoomPhotoUseCase {
+    /** 없는 분석·사진이거나 보드 사진이면 RoomAnalysisException.PhotoNotFound / NotFound */
+    fun photo(analysisId: String, kind: PhotoKind): StoredPhoto
+}
 
 interface GetRoomAnalysisUseCase {
     fun get(analysisId: String): RoomAnalysis
