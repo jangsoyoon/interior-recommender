@@ -13,9 +13,6 @@ enum class ScoreKind {
     // 사진 속 같은 품목 가구와 소재·마감이 같은지 (원목 침대 방 → 원목 침대)
     ROOM_PIECE,
 
-    // 추구미 사진 속 같은 품목 가구를 잘라낸 사진과 닮았는지 (세트에서 그 가구를 추구미처럼 찾을 때)
-    MOOD_PIECE,
-
     // 학습 모델(SPiKE)이 본 기준 상품 ↔ 후보의 어울림 (다이닝 상품 → 상품에서만, 평가로 확인한 곳)
     PAIR_MODEL,
 
@@ -82,12 +79,6 @@ interface ScoringStrategy {
      * @param pieceImageSimilarity 후보 품목 안에서 0~1로 정규화한, 가구를 잘라낸 사진과 상품 사진의 유사도
      */
     fun scoreForPiece(candidate: Product, piece: RoomPiece, pieceImageSimilarity: Double = 0.0): ScoreBreakdown
-
-    /**
-     * 함께 둘 상품을 고를 때, 추구미 사진 속 같은 품목 가구와 닮은 정도. 없으면 null
-     * @param pieceImageSimilarity 후보 품목 안에서 0~1로 정규화한, 그 가구를 잘라낸 사진과 상품 사진의 유사도
-     */
-    fun scoreMoodPiece(pieceImageSimilarity: Double): ScoreComponent? = null
 }
 
 /**
@@ -238,14 +229,6 @@ class WeightedCompatibilityScoring(
      *  - 비슷한 상품 평가 (2026-12-04): 사진만 0.842 / 0.707 > 서비스(태그 전부) 0.688 / 0.595, SPiKE 효과 없음
      *  - 스타일·가격·브랜드는 사진 속 가구에서 알 수 없어 보지 않는다
      */
-    /**
-     * 기준 상품 사진과의 유사도(image)와 같은 무게. 세트 속 가구는 "중심 가구와 어울리는 것"이면서
-     * "추구미 사진 속 그 가구 같은 것"이어야 해서 둘을 같은 비중으로 둔다 (평가 전 시작값)
-     */
-    override fun scoreMoodPiece(pieceImageSimilarity: Double): ScoreComponent? =
-        if (pieceImageSimilarity <= 0.0) null
-        else ScoreComponent(ScoreKind.MOOD_PIECE, weights.image * pieceImageSimilarity, "추구미 속 가구와 유사 %.2f".format(pieceImageSimilarity))
-
     override fun scoreForPiece(candidate: Product, piece: RoomPiece, pieceImageSimilarity: Double): ScoreBreakdown =
         ScoreBreakdown(buildList {
             val c = candidate.attributes

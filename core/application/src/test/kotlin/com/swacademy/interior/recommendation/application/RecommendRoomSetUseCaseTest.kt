@@ -9,6 +9,8 @@ import com.swacademy.interior.recommendation.application.fake.FakeProductReposit
 import com.swacademy.interior.recommendation.application.fake.FakeRoomContextPort
 import com.swacademy.interior.recommendation.application.fake.TABLES
 import com.swacademy.interior.recommendation.application.fake.product
+import com.swacademy.interior.recommendation.application.fake.white
+import com.swacademy.interior.recommendation.application.fake.brown
 import com.swacademy.interior.recommendation.application.port.`in`.RecommendRoomSetCommand
 import com.swacademy.interior.recommendation.application.port.`in`.RecommendRoomSetUseCase
 import com.swacademy.interior.recommendation.application.service.FindSimilarProductsService
@@ -171,7 +173,7 @@ class RecommendRoomSetUseCaseTest {
     /**
      * 지금 방은 식탁 하나. 추구미 사진에는 침대·커튼·책장이 있다.
      * 품목 짝 목록: 침대 → 협탁·러그 (커튼·책장은 없다). 세트는 짝 목록과 상관없이 추구미 속 가구로만 만든다.
-     * 추구미 커튼을 잘라낸 사진과는 리뷰가 적은 시어 커튼이 훨씬 비슷하다
+     * 추구미 커튼을 잘라낸 사진과는 리뷰가 적은 시어 커튼이 훨씬 비슷하다. 추구미 책장은 흰색 (잘라낸 사진은 없다)
      */
     private fun diningRoomWithBedroomMood(): RecommendRoomSetUseCase {
         val pairs = mapOf(TABLES to listOf(CHAIRS), beds to listOf(nightstands, rugs))
@@ -180,7 +182,9 @@ class RecommendRoomSetUseCaseTest {
         products.save(
             product("T1", TABLES), product("C1", CHAIRS),
             product("B1", beds), product("N1", nightstands), product("R1", rugs),
-            plain, sheer, product("BC1", bookcases),
+            plain, sheer,
+            product("BC-dark", bookcases, styles = setOf("Industrial"), colors = setOf(brown), reviewCount = 500),
+            product("BC-white", bookcases, colors = setOf(white), reviewCount = 10),
         )
         images.registerRoomSimilarity(sheer, 0.95)
         images.registerRoomSimilarity(plain, 0.10)
@@ -191,7 +195,7 @@ class RecommendRoomSetUseCaseTest {
                     RoomPiece(TABLES),
                     RoomPiece(beds, source = PieceSource.MOOD),
                     RoomPiece(curtains, source = PieceSource.MOOD, image = FloatArray(4)),
-                    RoomPiece(bookcases, source = PieceSource.MOOD),
+                    RoomPiece(bookcases, colors = setOf("White"), source = PieceSource.MOOD),
                 ),
             ),
         )
@@ -228,15 +232,25 @@ class RecommendRoomSetUseCaseTest {
     }
 
     @Test
-    fun `세트 속 가구는 중심 가구와 어울리면서 추구미 사진 속 그 가구와 닮은 것이 앞선다`() {
+    fun `세트 속 가구는 추구미 사진 속 그 가구를 잘라낸 사진과 닮은 것이 앞선다`() {
         val useCase = diningRoomWithBedroomMood()
 
         val set = useCase.recommend(RecommendRoomSetCommand("room-mood", fromMood = setOf(beds, curtains)))
 
         val curtain = set.anyPrice.single()
         assertThat(curtain.pick.product.id.value).isEqualTo("CU-sheer")
-        assertThat(curtain.pick.breakdown.pointsOf(ScoreKind.MOOD_PIECE)).isPositive()
+        assertThat(curtain.pick.breakdown.pointsOf(ScoreKind.IMAGE)).isPositive()
         assertThat(curtain.alternatives.map { it.product.id.value }).containsExactly("CU-plain")
+    }
+
+    @Test
+    fun `잘라낸 사진이 없으면 추구미 가구의 색으로 고른다`() {
+        val useCase = diningRoomWithBedroomMood()
+
+        val set = useCase.recommend(RecommendRoomSetCommand("room-mood", fromMood = setOf(beds, bookcases)))
+
+        // 리뷰가 많은 진한 인더스트리얼 책장이 아니라 추구미 책장처럼 흰 책장
+        assertThat(set.anyPrice.single().pick.product.id.value).isEqualTo("BC-white")
     }
 
     @Test

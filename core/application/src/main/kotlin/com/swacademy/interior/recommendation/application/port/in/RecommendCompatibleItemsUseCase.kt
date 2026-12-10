@@ -20,8 +20,6 @@ data class RecommendCommand(
     val roomFor: Audience = Audience.ADULT,
     /** 분위기(추구미) 사진의 가구를 따를 품목. 나머지 품목은 지금 방의 가구를 기준으로 찾는다 */
     val fromMood: Set<Category> = emptySet(),
-    /** 함께 둘 품목을 직접 정한다 (추구미 사진 속 가구로 세트를 만들 때). 없으면 품목 짝 목록을 따른다 */
-    val targetCategories: List<Category>? = null,
 ) {
     init {
         require(topN in 1..50) { "topN은 1~50 사이여야 합니다" }
