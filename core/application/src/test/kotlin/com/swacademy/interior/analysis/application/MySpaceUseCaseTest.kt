@@ -39,9 +39,10 @@ class MySpaceUseCaseTest {
         val bedroom = analysis(SpaceType.BEDROOM)
 
         val first = mySpaces.save(SaveMySpaceCommand("m1", bedroom.id))
+        // 다시 저장하면 같은 객체의 이름이 바뀌므로, 처음 이름은 다시 저장하기 전에 확인한다
+        assertThat(first.name).isEqualTo("우리 집 침실")
         val again = mySpaces.save(SaveMySpaceCommand("m1", bedroom.id, name = "안방"))
 
-        assertThat(first.name).isEqualTo("우리 집 침실")
         assertThat(again.id).isEqualTo(first.id)
         assertThat(mySpaces.list("m1").map { it.name }).containsExactly("안방")
         assertThat(mySpaces.ofAnalysis("m1", bedroom.id)?.id).isEqualTo(first.id)

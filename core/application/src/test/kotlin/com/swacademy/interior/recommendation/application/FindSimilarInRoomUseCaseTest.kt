@@ -32,15 +32,20 @@ class FindSimilarInRoomUseCaseTest {
         FindSimilarProductsService(products, images, WeightedCompatibilityScoring.default()),
     )
 
-    /** 내 공간: 원목 침대. 사진 속 러그와 닮은 정도는 비슷한 러그 둘 */
+    /**
+     * 내 공간: 원목 침대. 사진 속 러그와 닮은 정도는 비슷한 러그 둘.
+     * 사진 유사도는 후보 안에서 0~1로 펴지므로, 덜 닮은 러그(R-plain)를 하나 둬야 두 러그의 차이가 작게 남는다
+     */
     private fun woodBedroom() {
         val metal = product("R-metal", rugs, materials = setOf("Metal"))
         val wood = product("R-wood", rugs, materials = setOf("Wood"))
         val kids = product("R-kids", rugs, materials = setOf("Wood"), audience = Audience.KIDS)
-        products.save(metal, wood, kids)
+        val plain = product("R-plain", rugs, materials = setOf("Jute"))
+        products.save(metal, wood, kids, plain)
         images.registerRoomSimilarity(metal, 0.80)
         images.registerRoomSimilarity(wood, 0.78)
         images.registerRoomSimilarity(kids, 0.79)
+        images.registerRoomSimilarity(plain, 0.30)
         rooms.completed("bedroom", RoomContext(pieces = listOf(RoomPiece(beds, materials = setOf("Wood")))))
     }
 
@@ -51,7 +56,7 @@ class FindSimilarInRoomUseCaseTest {
         val result = useCase.find(FindSimilarInRoomCommand(RoomPiece(rugs), FloatArray(4), "bedroom", Audience.ADULT))
 
         assertThat(result.category).isEqualTo(rugs)
-        assertThat(result.items.map { it.product.id.value }).containsExactly("R-wood", "R-metal")
+        assertThat(result.items.map { it.product.id.value }).containsExactly("R-wood", "R-metal", "R-plain")
         assertThat(result.items.first().breakdown.reasons()).anyMatch { it.startsWith(WeightedCompatibilityScoring.CURRENT_ROOM_REASON) }
     }
 
