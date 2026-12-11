@@ -7,6 +7,7 @@ import com.swacademy.interior.recommendation.application.fake.FakeProductReposit
 import com.swacademy.interior.recommendation.application.fake.TABLES
 import com.swacademy.interior.recommendation.application.fake.product
 import com.swacademy.interior.recommendation.application.port.`in`.BrowseCatalogUseCase
+import com.swacademy.interior.recommendation.application.port.`in`.CountProductsUseCase
 import com.swacademy.interior.recommendation.application.port.`in`.SearchProductsQuery
 import com.swacademy.interior.recommendation.application.port.out.MemberLikesPort
 import com.swacademy.interior.recommendation.application.port.out.ReviewerAccountRepository
@@ -33,14 +34,16 @@ class CatalogSearchUseCaseTest {
     private val products = FakeProductRepository().apply { save(t1, t2, c1, c2, t3) }
     private val taste = FakePersonalTastePort()
     private val liked = mutableMapOf<String, List<ProductId>>()
-    private val accounts = Accounts()
-    private val catalog: BrowseCatalogUseCase = CatalogQueryService(
+    private val accounts = SearchAccounts()
+    private val service = CatalogQueryService(
         products,
         FakeComplementCategoryRepository(emptyMap()),
         MemberLikesPort { memberId, _ -> liked[memberId].orEmpty() },
         taste,
         accounts,
     )
+    private val catalog: BrowseCatalogUseCase = service
+    private val counter: CountProductsUseCase = service
 
     private fun ids(sort: CatalogSort, memberId: String? = null, price: PriceRange = PriceRange.ANY) =
         catalog.search(SearchProductsQuery(sort = sort, memberId = memberId, price = price)).map { it.id.value }
@@ -56,6 +59,14 @@ class CatalogSearchUseCaseTest {
     fun `가격대를 고르면 그 안의 상품만, 가격이 없는 상품은 빠진다`() {
         assertThat(ids(CatalogSort.PRICE_ASC, price = PriceRange(100_000, 300_000))).containsExactly("T2", "C1")
         assertThat(ids(CatalogSort.POPULAR, price = PriceRange(max = 100_000))).containsExactly("C2")
+    }
+
+    @Test
+    fun `전체 개수는 품목과 가격대 조건을 따르고 쪽 넘김과는 상관없다`() {
+        assertThat(counter.count(SearchProductsQuery())).isEqualTo(5)
+        assertThat(counter.count(SearchProductsQuery(categories = setOf(TABLES)))).isEqualTo(3)
+        assertThat(counter.count(SearchProductsQuery(categories = setOf(TABLES), price = PriceRange(100_000, 300_000)))).isEqualTo(1)
+        assertThat(counter.count(SearchProductsQuery(limit = 1, offset = 3))).isEqualTo(5)
     }
 
     @Test
@@ -111,7 +122,7 @@ class CatalogSearchUseCaseTest {
     }
 }
 
-private class Accounts : ReviewerAccountRepository {
+private class SearchAccounts : ReviewerAccountRepository {
     private val store = mutableMapOf<String, ReviewerAccount>()
     fun link(memberId: String, key: ReviewerKey) {
         store[memberId] = ReviewerAccount.link(memberId, key)

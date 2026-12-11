@@ -48,6 +48,9 @@ interface BookmarkUseCase {
 
     /** 이 상품들 중 북마크한 것 (목록 화면의 하트 표시) */
     fun bookmarkedAmong(memberId: String, itemIds: Collection<String>): Set<String>
+
+    /** 이 상품을 하트로 담은 사람 수 (상세 화면 하트 아래 숫자) */
+    fun bookmarkCount(itemId: String): Long
 }
 
 /** 회원이 좋아한 상품 (북마크·장바구니, 최근 순). 추천의 취향 반영에 쓴다 */

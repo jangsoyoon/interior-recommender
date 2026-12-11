@@ -20,6 +20,8 @@ class AssistantCommand(
     val analysisId: String? = null,
     /** 이어 가는 대화 (로그인 회원이면 서버에 남는다). 비우면 새 대화 */
     val conversationId: String? = null,
+    /** 고객이 지금 보고 있는 화면 주소 (예: /start). "이 화면 어떻게 써요?"에 쓴다 */
+    val page: String? = null,
 )
 
 class AssistantReply(
@@ -33,7 +35,14 @@ class AssistantReply(
     val notes: Map<String, String> = emptyMap(),
     /** 이 답이 저장된 대화 (로그인 회원만, 아니면 null) */
     val conversationId: String? = null,
-)
+    /**
+     * 도우미가 세운 상황 기준 (예: 고양이 → 가죽 피하기). 화면이 다음 질문 때 도우미 답 끝에 [기준: …] 으로 붙여 보내
+     * 이어지는 질문("더 저렴한 것")에도 같은 기준이 걸린다. 기준이 없으면 null
+     */
+    val criteria: String? = null,
+) {
+    fun withCriteria(criteria: String?) = AssistantReply(text, products, usedTools, choices, notes, conversationId, criteria)
+}
 
 sealed class AssistantException(message: String) : RuntimeException(message) {
     class Unavailable : AssistantException("쇼핑 도우미가 아직 켜져 있지 않아요")

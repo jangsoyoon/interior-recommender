@@ -15,6 +15,7 @@ import com.swacademy.interior.recommendation.domain.Category
 import com.swacademy.interior.recommendation.domain.ProductId
 import com.swacademy.interior.recommendation.domain.RecommendationException
 import com.swacademy.interior.recommendation.domain.Review
+import com.swacademy.interior.recommendation.domain.ReviewerKey
 import com.swacademy.interior.recommendation.domain.ReviewerModel
 import com.swacademy.interior.recommendation.domain.ReviewerSummary
 import org.assertj.core.api.Assertions.assertThat
@@ -127,3 +128,47 @@ class ExploreReviewersUseCaseTest {
     }
 }
 
+/** 학습 데이터 리뷰어 목록 (메모리). 모델과 리뷰어 ID 로 리뷰를 들고 있다 */
+private class FakeDirectory : ReviewerDirectoryPort {
+    var enabled = true
+    private val store = linkedMapOf<ReviewerKey, List<Review>>()
+
+    fun add(reviewerId: String, model: ReviewerModel, vararg reviews: Review) {
+        store[ReviewerKey(model, reviewerId)] = reviews.sortedBy { it.reviewedAt }
+    }
+
+    override fun isEnabled() = enabled
+
+    override fun summary(model: ReviewerModel, reviewerId: String) =
+        store[ReviewerKey(model, reviewerId)]?.let { summaryOf(model, reviewerId, it) }
+
+    override fun reviewsOf(model: ReviewerModel, reviewerId: String) = store[ReviewerKey(model, reviewerId)].orEmpty()
+
+    override fun sample(model: ReviewerModel?, minReviews: Int, limit: Int, seed: Long): List<ReviewerSummary> =
+        if (!enabled) emptyList()
+        else store.filter { (key, reviews) -> (model == null || key.model == model) && reviews.size >= minReviews }
+            .map { (key, reviews) -> summaryOf(key.model, key.reviewerId, reviews) }
+            .take(limit)
+
+    private fun summaryOf(model: ReviewerModel, reviewerId: String, reviews: List<Review>) = ReviewerSummary(
+        reviewerId,
+        model,
+        reviews.size,
+        reviews.firstOrNull()?.reviewedAt ?: Instant.EPOCH,
+        reviews.lastOrNull()?.reviewedAt ?: Instant.EPOCH,
+    )
+}
+
+/** 사용자 벡터 점수 (정해 둔 값). 마지막으로 뺀 상품과 비슷한 리뷰어를 들고 있다 */
+private class FakeTaste : ReviewerTastePort {
+    var scores: List<Pair<ProductId, Double>> = emptyList()
+    var neighbors: List<Pair<String, Double>> = emptyList()
+    var lastExclude: Set<ProductId> = emptySet()
+
+    override fun topFor(model: ReviewerModel, reviewerId: String, limit: Int, exclude: Set<ProductId>): ReviewerScores {
+        lastExclude = exclude
+        return ReviewerScores(scores.filter { it.first !in exclude }.sortedByDescending { it.second }.take(limit), "m1")
+    }
+
+    override fun similarReviewers(model: ReviewerModel, reviewerId: String, limit: Int) = neighbors.take(limit)
+}

@@ -3,6 +3,7 @@ package com.swacademy.interior.shopping.adapter.`in`.web
 import com.swacademy.interior.member.adapter.`in`.web.MemberPrincipal
 import com.swacademy.interior.recommendation.adapter.`in`.web.ProductSummaryResponse
 import com.swacademy.interior.recommendation.adapter.`in`.web.toSummary
+import com.swacademy.interior.shopping.application.port.`in`.ConfirmPaymentCommand
 import com.swacademy.interior.shopping.application.port.`in`.OrderUseCase
 import com.swacademy.interior.shopping.application.port.`in`.OrderView
 import com.swacademy.interior.shopping.application.port.`in`.PlaceOrderCommand
@@ -12,6 +13,8 @@ import com.swacademy.interior.shopping.domain.MemberReview
 import jakarta.validation.Valid
 import jakarta.validation.constraints.Max
 import jakarta.validation.constraints.Min
+import jakarta.validation.constraints.NotBlank
+import jakarta.validation.constraints.Positive
 import jakarta.validation.constraints.Size
 import org.springframework.http.ResponseEntity
 import org.springframework.security.core.annotation.AuthenticationPrincipal
@@ -26,21 +29,34 @@ import org.springframework.web.bind.annotation.RestController
 import java.time.Instant
 
 /**
- * 주문 (결제는 아직 없다: 주문하면 바로 주문 완료. 토스 결제를 붙이면 결제 승인 뒤로 옮긴다)
- *  POST /api/v1/me/orders { itemIds: [...] }  장바구니에서 고른 상품 (비우면 전부)
- *  GET  /api/v1/me/orders                     최근 주문 순
- *  POST /api/v1/me/orders/{orderId}/cancel    배송 시작 전까지 취소
+ * 주문 (토스페이먼츠 결제를 거친다)
+ *  POST /api/v1/me/orders/checkout { itemIds: [...] }  장바구니에서 고른 상품(비우면 전부)으로 결제 대기 주문 → 결제창에 넘길 값
+ *  POST /api/v1/me/orders/{orderId}/payment/confirm { paymentKey, amount }
+ *       결제창 성공 주소로 돌아온 결제를 서버에서 최종 승인 (금액이 주문 금액과 같아야 한다). 주문 완료가 된다
+ *  GET  /api/v1/me/orders                     최근 주문 순 (결제 대기 주문은 빠진다)
+ *  POST /api/v1/me/orders/{orderId}/cancel    배송 시작 전까지 취소 (결제도 취소)
  */
 @RestController
 @RequestMapping("/api/v1/me/orders")
 class OrderController(
     private val ordering: OrderUseCase,
 ) {
-    @PostMapping
-    fun place(
+    @PostMapping("/checkout")
+    fun checkout(
         @AuthenticationPrincipal principal: MemberPrincipal,
         @Valid @RequestBody body: PlaceOrderRequest,
-    ): OrderResponse = ordering.place(PlaceOrderCommand(principal.memberId, body.itemIds.orEmpty())).toResponse()
+    ): CheckoutResponse {
+        val view = ordering.checkout(PlaceOrderCommand(principal.memberId, body.itemIds.orEmpty()))
+        return CheckoutResponse(view.order.id, view.order.orderName(), view.order.totalKrw(), view.toResponse().lines)
+    }
+
+    @PostMapping("/{orderId}/payment/confirm")
+    fun confirmPayment(
+        @AuthenticationPrincipal principal: MemberPrincipal,
+        @PathVariable orderId: String,
+        @Valid @RequestBody body: ConfirmPaymentRequest,
+    ): OrderResponse =
+        ordering.confirmPayment(ConfirmPaymentCommand(principal.memberId, orderId, body.paymentKey, body.amount)).toResponse()
 
     @GetMapping
     fun orders(@AuthenticationPrincipal principal: MemberPrincipal): List<OrderResponse> =
@@ -91,9 +107,18 @@ class ReviewWritingController(
 
 data class PlaceOrderRequest(@field:Size(max = 100) val itemIds: List<String>? = null)
 
+/** 결제창(토스 결제위젯)에 넘길 값. orderId 가 토스 주문번호가 된다. lines 는 주문서에 보일 상품 */
+data class CheckoutResponse(val orderId: String, val orderName: String, val amountKrw: Long, val lines: List<OrderLineResponse>)
+
+/** 결제창 성공 주소의 쿼리 값 그대로 */
+data class ConfirmPaymentRequest(
+    @field:NotBlank @field:Size(max = 200) val paymentKey: String,
+    @field:Positive val amount: Long,
+)
+
 data class OrderResponse(
     val orderId: String,
-    /** PLACED(주문 완료) · PREPARING(상품 준비중) · SHIPPING(배송중) · DELIVERED(배송 완료) · CANCELLED */
+    /** PENDING_PAYMENT(결제 대기, 목록에는 없음) · PLACED(주문 완료) · PREPARING(상품 준비중) · SHIPPING(배송중) · DELIVERED(배송 완료) · CANCELLED */
     val status: String,
     val placedAt: Instant,
     val shippedAt: Instant?,

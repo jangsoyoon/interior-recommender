@@ -54,17 +54,7 @@ class JdbcProductRepository(
         brand: String?,
         tag: String?,
     ): List<Product> {
-        val conditions = buildList {
-            if (brand != null) add("lower(brand) = lower(:brand)")
-            if (tag != null) {
-                add("exists (select 1 from unnest(styles || finishes || materials || color_names || color_bases) t where lower(t) = lower(:tag))")
-            }
-            if (categories.isNotEmpty()) add("category in (:categories)")
-            if (keyword != null) add("name ilike :pattern")
-            if (price.min != null) add("price_krw >= :minPrice")
-            if (price.max != null) add("price_krw <= :maxPrice")
-        }
-        val where = if (conditions.isEmpty()) "" else "where " + conditions.joinToString(" and ")
+        val filter = Filter(keyword, categories, price, brand, tag)
         // 인기도 = Product.popularity() 와 같은 기준 (아마존 평점 수와 리뷰 수 중 큰 값)
         // item_id: 같은 값끼리 순서를 고정해야 쪽을 넘겨도 겹치거나 빠지지 않는다
         val popular = "recommendable desc, greatest(coalesce(rating_number, 0), review_count) desc, item_id"
@@ -73,16 +63,60 @@ class JdbcProductRepository(
             CatalogSort.PRICE_DESC -> "price_krw desc nulls last, item_id"
             CatalogSort.POPULAR, CatalogSort.RECOMMENDED -> popular
         }
-        var spec = jdbc.sql("select * from product $where order by $orderBy limit :limit offset :offset")
+        val spec = jdbc.sql("select * from product ${filter.where()} order by $orderBy limit :limit offset :offset")
             .param("limit", limit)
             .param("offset", offset)
-        if (categories.isNotEmpty()) spec = spec.param("categories", categories.map { it.name })
-        if (keyword != null) spec = spec.param("pattern", "%${escapeLike(keyword)}%")
-        price.min?.let { spec = spec.param("minPrice", it) }
-        price.max?.let { spec = spec.param("maxPrice", it) }
-        if (brand != null) spec = spec.param("brand", brand)
-        if (tag != null) spec = spec.param("tag", tag)
-        return spec.query(PRODUCT_MAPPER).list()
+        return filter.bind(spec).query(PRODUCT_MAPPER).list()
+    }
+
+    override fun countByKeyword(
+        keyword: String?,
+        categories: Collection<Category>,
+        price: PriceRange,
+        brand: String?,
+        tag: String?,
+    ): Long {
+        val filter = Filter(keyword, categories, price, brand, tag)
+        return filter.bind(jdbc.sql("select count(*) from product ${filter.where()}"))
+            .query(Long::class.java)
+            .single()
+    }
+
+    /**
+     * 검색·개수가 같이 쓰는 조건. 조건이 있을 때만 WHERE에 넣는다
+     * (null 파라미터는 PostgreSQL이 타입을 못 정해 에러가 나기 때문)
+     */
+    private inner class Filter(
+        val keyword: String?,
+        val categories: Collection<Category>,
+        val price: PriceRange,
+        val brand: String?,
+        val tag: String?,
+    ) {
+        fun where(): String {
+            val conditions = buildList {
+                if (brand != null) add("lower(brand) = lower(:brand)")
+                if (tag != null) {
+                    add("exists (select 1 from unnest(styles || finishes || materials || color_names || color_bases) t where lower(t) = lower(:tag))")
+                }
+                if (categories.isNotEmpty()) add("category in (:categories)")
+                if (keyword != null) add("name ilike :pattern")
+                if (price.min != null) add("price_krw >= :minPrice")
+                if (price.max != null) add("price_krw <= :maxPrice")
+            }
+            return if (conditions.isEmpty()) "" else "where " + conditions.joinToString(" and ")
+        }
+
+        fun bind(start: JdbcClient.StatementSpec): JdbcClient.StatementSpec {
+            var spec = start
+            if (categories.isNotEmpty()) spec = spec.param("categories", categories.map { it.name })
+            if (keyword != null) spec = spec.param("pattern", "%${escapeLike(keyword)}%")
+            price.min?.let { spec = spec.param("minPrice", it) }
+            price.max?.let { spec = spec.param("maxPrice", it) }
+            if (brand != null) spec = spec.param("brand", brand)
+            if (tag != null) spec = spec.param("tag", tag)
+            return spec
+        }
     }
 
     private fun escapeLike(text: String) = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")

@@ -27,6 +27,7 @@ import com.swacademy.interior.board.application.service.InspirationPhotoService
 import com.swacademy.interior.board.domain.Board
 import com.swacademy.interior.board.domain.BoardException
 import com.swacademy.interior.board.domain.BoardKind
+import com.swacademy.interior.board.domain.BoardPhotoKind
 import com.swacademy.interior.recommendation.application.fake.FakeProductRepository
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -47,7 +48,7 @@ class InspirationPhotoUseCaseTest {
     private val analysisView: GetRoomAnalysisUseCase = analyses
     private val worker: RecordRoomAnalysisResultUseCase = analyses
     private val manage: ManageBoardUseCase = BoardService(boards, FakeProductRepository(), analyses)
-    private val photos: InspirationPhotoUseCase = InspirationPhotoService(boards, analyses, analyses, analyses, storage)
+    private val photos: InspirationPhotoUseCase = InspirationPhotoService(boards, analyses, analyses, analyses, storage, analyses)
 
     private val me = "member-me"
     private val other = "member-other"
@@ -68,6 +69,24 @@ class InspirationPhotoUseCaseTest {
         assertThat(analysis.status).isEqualTo(AnalysisStatus.PENDING)
         assertThat(queue.enqueued).containsExactly(analysis.id)
         assertThat(boards.findById(board.id)!!.photos().map { it.analysisId }).containsExactly(analysis.id)
+    }
+
+    @Test
+    fun `실제 집 사진인지 스타일 사진인지 올릴 때 고르고, 내가 올린 사진만 나중에 고칠 수 있다`() {
+        val board = inspirationBoard()
+
+        val home = photos.add(AddInspirationPhotoCommand(me, board.id, jpeg(1), kind = BoardPhotoKind.MY_HOME))
+        val style = upload(board.id, marker = 2)
+
+        val saved = boards.findById(board.id)!!
+        assertThat(saved.photoOf(home.id)!!.kind).isEqualTo(BoardPhotoKind.MY_HOME)
+        assertThat(saved.photoOf(style.id)!!.kind).isEqualTo(BoardPhotoKind.STYLE)
+
+        assertThat(photos.markPhoto(me, board.id, style.id, BoardPhotoKind.MY_HOME)).isTrue()
+        assertThat(photos.markPhoto(me, board.id, style.id, BoardPhotoKind.MY_HOME)).isFalse()
+        assertThat(boards.findById(board.id)!!.photoOf(style.id)!!.kind).isEqualTo(BoardPhotoKind.MY_HOME)
+        assertThat(BoardPhotoKind.of("my_home")).isEqualTo(BoardPhotoKind.MY_HOME)
+        assertThat(BoardPhotoKind.of(null)).isEqualTo(BoardPhotoKind.STYLE)
     }
 
     @Test
@@ -107,6 +126,23 @@ class InspirationPhotoUseCaseTest {
         assertThat(photos.photo(board.id, analysis.id, me).bytes).containsOnly(9)
         assertThatThrownBy { photos.photo(board.id, analysis.id, other) }.isInstanceOf(BoardException.NotFound::class.java)
         assertThatThrownBy { photos.photo(board.id, analysis.id, null) }.isInstanceOf(BoardException.NotFound::class.java)
+    }
+
+    @Test
+    fun `보드는 그대로 나만 보고, 집 구경에 올린 사진 한 장만 남이 보고 저장할 수 있다`() {
+        val board = inspirationBoard()
+        val shown = photos.add(AddInspirationPhotoCommand(me, board.id, jpeg(1), shared = true))
+        val kept = upload(board.id, marker = 2)
+
+        assertThat(photos.photo(board.id, shown.id, other).contentType).isEqualTo("image/jpeg")
+        assertThatThrownBy { photos.photo(board.id, kept.id, other) }.isInstanceOf(BoardException.PhotoNotFound::class.java)
+
+        val theirs = manage.create(CreateBoardCommand(other, BoardKind.INSPIRATION, "저장"))
+        assertThat(photos.save(other, theirs.id, board.id, shown.id)).isTrue()
+        assertThatThrownBy { photos.save(other, theirs.id, board.id, kept.id) }.isInstanceOf(BoardException.PhotoNotFound::class.java)
+
+        assertThat(photos.sharePhoto(me, board.id, shown.id, false)).isTrue()
+        assertThatThrownBy { photos.photo(board.id, shown.id, other) }.isInstanceOf(BoardException.NotFound::class.java)
     }
 
     @Test
@@ -151,6 +187,53 @@ class InspirationPhotoUseCaseTest {
         assertThatThrownBy { analysisView.get(analysis.id) }.isInstanceOf(RoomAnalysisException.NotFound::class.java)
         assertThat(storage.storedCount()).isEqualTo(1)
         assertThat(photos.photo(board.id, kept.id, me)).isNotNull()
+    }
+
+    @Test
+    fun `남의 공개 보드 사진을 내 보드에 저장하면 원래 사진을 함께 쓰고, 저장한 것을 빼도 원래 사진은 지워지지 않는다`() {
+        val theirs = manage.create(CreateBoardCommand(other, BoardKind.INSPIRATION, "남의 추구미")).also { manage.publish(other, it.id) }
+        val original = upload(theirs.id, by = other)
+        val mine = inspirationBoard()
+
+        assertThat(photos.save(me, mine.id, theirs.id, original.id)).isTrue()
+        assertThat(photos.save(me, mine.id, theirs.id, original.id)).isFalse()
+        val saved = boards.findById(mine.id)!!.photoOf(original.id)!!
+        assertThat(saved.isSaved()).isTrue()
+        assertThat(saved.savedFromBoardId).isEqualTo(theirs.id)
+        assertThat(photos.photo(mine.id, original.id, me)).isNotNull()
+
+        assertThat(photos.remove(me, mine.id, original.id)).isTrue()
+        assertThat(analysisView.get(original.id)).isNotNull()
+        assertThat(photos.photo(theirs.id, original.id, me)).isNotNull()
+    }
+
+    @Test
+    fun `저장 해제하면 내 보드들에서 저장한 사진만 빠지고, 직접 올린 사진과 원래 사진은 남는다`() {
+        val theirs = manage.create(CreateBoardCommand(other, BoardKind.INSPIRATION, "남의 추구미")).also { manage.publish(other, it.id) }
+        val original = upload(theirs.id, by = other)
+        val first = inspirationBoard()
+        val second = inspirationBoard()
+        photos.save(me, first.id, theirs.id, original.id)
+        photos.save(me, second.id, theirs.id, original.id)
+        val myOwn = upload(first.id, by = me)
+
+        assertThat(photos.unsave(me, original.id)).isEqualTo(2)
+        assertThat(boards.findById(first.id)!!.hasPhoto(original.id)).isFalse()
+        assertThat(boards.findById(second.id)!!.hasPhoto(original.id)).isFalse()
+        assertThat(photos.unsave(me, myOwn.id)).isZero()
+        assertThat(boards.findById(first.id)!!.hasPhoto(myOwn.id)).isTrue()
+        assertThat(boards.findById(theirs.id)!!.hasPhoto(original.id)).isTrue()
+    }
+
+    @Test
+    fun `비공개 보드의 사진은 저장할 수 없고, 남의 보드에는 저장할 수 없다`() {
+        val hidden = manage.create(CreateBoardCommand(other, BoardKind.INSPIRATION, "비공개"))
+        val photo = upload(hidden.id, by = other)
+        val mine = inspirationBoard()
+        val theirs = manage.create(CreateBoardCommand(other, BoardKind.INSPIRATION, "남의 것")).also { manage.publish(other, it.id) }
+
+        assertThatThrownBy { photos.save(me, mine.id, hidden.id, photo.id) }.isInstanceOf(BoardException.NotFound::class.java)
+        assertThatThrownBy { photos.save(me, theirs.id, mine.id, photo.id) }.isInstanceOf(BoardException::class.java)
     }
 
     @Test
@@ -213,6 +296,8 @@ private class PhotoTestBoardRepository : BoardRepository {
     private val store = linkedMapOf<String, Board>()
     override fun save(board: Board): Board = board.also { store[it.id] = it }
     override fun findById(id: String): Board? = store[id]
+    override fun findDistinctByPhotosSharedOrderByCreatedAtDesc(shared: Boolean, limit: Limit): List<Board> =
+        store.values.filter { b -> b.photos().any { it.shared == shared } }.reversed().take(limit.max())
     override fun findByOwnerIdOrderByCreatedAtDesc(ownerId: String): List<Board> =
         store.values.filter { it.ownerId == ownerId }.reversed()
 
@@ -225,6 +310,7 @@ private class PhotoTestBoardRepository : BoardRepository {
         store.remove(board.id)
     }
     override fun existsByPhotosAnalysisId(analysisId: String): Boolean = store.values.any { it.hasPhoto(analysisId) }
+    override fun findByPhotosAnalysisIdIn(analysisIds: Collection<String>): List<Board> = store.values.filter { b -> analysisIds.any(b::hasPhoto) }
 }
 
 private class InMemoryRoomAnalysisRepository : RoomAnalysisRepository {
@@ -262,4 +348,5 @@ private class RecordingJobQueue : AnalysisJobQueuePort {
     override fun enqueue(analysisId: String) {
         enqueued += analysisId
     }
+    override fun enqueueFind(analysisId: String, category: String) = Unit
 }

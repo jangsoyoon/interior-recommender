@@ -1,5 +1,6 @@
 package com.swacademy.interior.member.application
 
+import com.swacademy.interior.member.application.fake.NoAvatarStorage
 import com.swacademy.interior.member.application.fake.FakeAnonymousLinkRepository
 import com.swacademy.interior.member.application.fake.FakeCredentialRepository
 import com.swacademy.interior.member.application.fake.FakeHasher
@@ -40,7 +41,7 @@ class EmailAccountUseCaseTest {
     private val socialUnlink = FakeSocialUnlink()
 
     private val emailService = EmailAccountService(members, identities, credentials, verifications, FakeHasher(), mail, socialUnlink)
-    private val memberService = MemberService(members, FakeAnonymousLinkRepository(), identities, credentials, socialUnlink)
+    private val memberService = MemberService(members, FakeAnonymousLinkRepository(), identities, credentials, socialUnlink, NoAvatarStorage)
 
     private val verification: EmailVerificationUseCase = emailService
     private val accounts: EmailAccountUseCase = emailService

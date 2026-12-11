@@ -41,4 +41,13 @@ interface ProductRepository : Repository<Product, ProductId> {
         /** 스타일·마감·색상·소재 태그 하나 (대소문자 무시) */
         tag: String? = null,
     ): List<Product>
+
+    /** searchByKeyword 와 같은 조건에 맞는 상품 수 (목록 화면의 "전체 N개") */
+    fun countByKeyword(
+        keyword: String?,
+        categories: Collection<Category>,
+        price: PriceRange = PriceRange.ANY,
+        brand: String? = null,
+        tag: String? = null,
+    ): Long
 }

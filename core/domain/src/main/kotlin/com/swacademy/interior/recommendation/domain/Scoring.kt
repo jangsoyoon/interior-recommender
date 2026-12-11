@@ -13,6 +13,9 @@ enum class ScoreKind {
     // 사진 속 같은 품목 가구와 소재·마감이 같은지 (원목 침대 방 → 원목 침대)
     ROOM_PIECE,
 
+    // 원하는 스타일 사진 속 가구와 닮은 상품이 지금 공간 가구들과도 색·마감·소재가 맞는지 (보조 점수)
+    CURRENT_ROOM,
+
     // 학습 모델(SPiKE)이 본 기준 상품 ↔ 후보의 어울림 (다이닝 상품 → 상품에서만, 평가로 확인한 곳)
     PAIR_MODEL,
 
@@ -79,6 +82,12 @@ interface ScoringStrategy {
      * @param pieceImageSimilarity 후보 품목 안에서 0~1로 정규화한, 가구를 잘라낸 사진과 상품 사진의 유사도
      */
     fun scoreForPiece(candidate: Product, piece: RoomPiece, pieceImageSimilarity: Double = 0.0): ScoreBreakdown
+
+    /**
+     * 원하는 스타일 사진 속 가구와 닮은 상품이 지금 공간과도 어울리는지 (보조 점수, 없으면 null).
+     * 공간 분석값(색·스타일·사진 벡터)은 두 사진을 섞은 값이라 쓰지 않고, 지금 공간 사진에서 찾은 가구만 본다
+     */
+    fun currentRoomFit(candidate: Product, room: RoomContext): ScoreComponent? = null
 }
 
 /**
@@ -154,6 +163,18 @@ data class CompatibilityWeights(
      * 비슷한 상품 평가: 사진만 0.842 / 0.707, 서비스(사진 + 태그 전부) 0.688 / 0.595 → 태그가 순위를 흐렸다
      */
     val pieceTagScale: Double = 0.1,
+    /**
+     * 원하는 스타일 사진의 + 목록에서 지금 공간 가구와의 색·마감·소재 어울림에 곱하는 배수.
+     * 공간 쪽 가중치(roomColor 3 + roomFinish 2 + roomMaterial 1.5 = 최대 6.5)에 곱해서 더한다.
+     * 사진 유사도(최대 image 10)가 주인공이고 이건 비슷한 후보끼리 가르는 정도 (0.3이면 최대 약 2점).
+     * 원하는 스타일 사진은 지금과 다르게 바꾸고 싶어서 올리는 경우가 많아 세게 주지 않는다. 0이면 끈다
+     *
+     * 평가 (2026-12-12, 침실 5쌍 · 과제 26개 · 판단 291개, Claude 대리 라벨, eval_moodfit.py):
+     *  - 둘 다(닮음+어울림) NDCG@5: 0 → 0.734, 0.15 → 0.778, 0.3 → 0.781, 0.5 → 0.758, 0.8 → 0.740, 1.2 → 0.701
+     *  - 0.3 은 배수 0 대비 +0.047 (95% 구간 +0.014 ~ +0.082). 닮음도 0.652 → 0.688 로 떨어지지 않았다
+     *  - 0.5 부터 닮음이 떨어지고(0.628, 1.2 에서 0.530) 둘 다도 내려간다 → 0.3
+     */
+    val currentRoomFit: Double = 0.3,
 ) {
     fun roomScaleFor(scope: String?): Double = scope?.let { roomScaleByScope[it] } ?: defaultRoomScale
 
@@ -251,6 +272,32 @@ class WeightedCompatibilityScoring(
         })
 
     /**
+     * 지금 공간 사진 속 가구들(다른 품목 포함)과 색·마감·소재를 얼마나 나누는지.
+     *  - 색: 후보 큰 색 중 공간 가구에 있는 색의 비율
+     *  - 마감·소재: 하나라도 같으면
+     * 지금 공간 가구가 없거나(이전 분석) 겹치는 게 없으면 null
+     */
+    override fun currentRoomFit(candidate: Product, room: RoomContext): ScoreComponent? {
+        if (weights.currentRoomFit <= 0.0) return null
+        val current = room.currentPieces()
+        if (current.isEmpty()) return null
+        val c = candidate.attributes
+        val roomColors = current.flatMap { it.colors }.toSet()
+        val candidateColors = c.colors.map { it.base }.toSet()
+        val sharedColors = candidateColors intersect roomColors
+        val sharedFinishes = current.flatMap { it.finishes }.toSet() intersect c.finishes
+        val sharedMaterials = current.flatMap { it.materials }.toSet() intersect c.materials
+        val points = weights.currentRoomFit * (
+            (if (candidateColors.isEmpty()) 0.0 else weights.roomColor * sharedColors.size / candidateColors.size) +
+                (if (sharedFinishes.isEmpty()) 0.0 else weights.roomFinish) +
+                (if (sharedMaterials.isEmpty()) 0.0 else weights.roomMaterial)
+            )
+        if (points <= 0.0) return null
+        val shared = (sharedFinishes + sharedMaterials + sharedColors).take(3)
+        return ScoreComponent(ScoreKind.CURRENT_ROOM, points, "$CURRENT_ROOM_REASON ${shared.joinToString("/")}")
+    }
+
+    /**
      * 사진 속 같은 품목 가구와의 어울림. 가구 묶음(scope 가 _furniture)에만 적용한다.
      *  - 마감이 같으면 전부, 소재만 같으면 절반: 거의 모든 원목 침대가 Wood 를 공유해서 소재만으로는 구분이 안 됐다.
      *    짙은 원목 침대 사진이면 Dark Wood 침대가 앞서야 한다
@@ -312,7 +359,10 @@ class WeightedCompatibilityScoring(
 
     companion object {
         /** 가중치를 바꾸면 버전도 바꾼다 (행동 기록에서 버전별 성과를 나눠 본다) */
-        const val VERSION = "rules-20261207-pair10-text6"
+        const val VERSION = "rules-20261212-pair10-text6-room03"
+
+        /** 화면은 이 말로 시작하는 이유가 있으면 "내 공간과도 어울려요" 표시를 붙인다 */
+        const val CURRENT_ROOM_REASON = "내 공간 가구와 같은"
 
         fun default() = WeightedCompatibilityScoring()
     }

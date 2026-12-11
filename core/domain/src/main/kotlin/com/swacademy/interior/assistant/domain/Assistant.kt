@@ -18,7 +18,7 @@ object AssistantPolicy {
     /** 서버에 보내는 최근 대화 (오래된 것은 버린다) */
     const val MAX_HISTORY = 12
     /** 한 번 답할 때 도구를 부르는 최대 횟수 (끝없이 찾지 않게) */
-    const val MAX_TOOL_ROUNDS = 5
+    const val MAX_TOOL_ROUNDS = 6
     const val MAX_PRODUCTS = 8
 
     /** 최근 대화만 남기고, 맨 앞이 도우미 말이면 뺀다 (모델은 사용자 말로 시작해야 한다) */
@@ -60,6 +60,39 @@ object ProductMentions {
 
 /** @param notes 상품 ID → 카드에 붙일 한 줄 이유 */
 class Mentioned(val text: String, val productIds: List<String>, val notes: Map<String, String> = emptyMap())
+
+/**
+ * 추천 상품 하나의 설명: 카드에 늘 보이는 한 줄 이유 + 카드를 펼치면 보이는 장점(최대 3) · 아쉬운 점 · 이 순위인 까닭.
+ * 상품 하나를 자세히 볼 때는 스타일 태그도 붙는다.
+ * 대화 기록의 notes 에 한 줄 문자열로 담는다 ("이유 ¦ +장점 ¦ +장점 ¦ -아쉬운 점 ¦ #순위 까닭 ¦ @스타일")
+ */
+data class PickNote(
+    val reason: String,
+    val pros: List<String> = emptyList(),
+    val con: String? = null,
+    val rankWhy: String? = null,
+    val tags: List<String> = emptyList(),
+) {
+    fun encode(): String =
+        buildList {
+            add(clean(reason))
+            pros.map(::clean).filter { it.isNotEmpty() }.take(MAX_PROS).forEach { add("+$it") }
+            con?.let(::clean)?.takeIf { it.isNotEmpty() }?.let { add("-$it") }
+            rankWhy?.let(::clean)?.takeIf { it.isNotEmpty() }?.let { add("#$it") }
+            tags.map(::clean).filter { it.isNotEmpty() }.distinct().take(MAX_TAGS).forEach { add("@$it") }
+        }.joinToString(SEP)
+
+    fun isEmpty(): Boolean = encode().replace(SEP, "").isBlank()
+
+    companion object {
+        const val SEP = " ¦ "
+        const val MAX_PROS = 4
+        const val MAX_TAGS = 4
+        private const val MAX_CHARS = 80
+
+        private fun clean(text: String) = text.replace("¦", " ").replace(Regex("""\s+"""), " ").trim().take(MAX_CHARS)
+    }
+}
 
 /** 되묻기 선택지: 빈 것·긴 것은 빼고 최대 4개 */
 object Choices {

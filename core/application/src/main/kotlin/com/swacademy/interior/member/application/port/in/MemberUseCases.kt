@@ -1,5 +1,6 @@
 package com.swacademy.interior.member.application.port.`in`
 
+import com.swacademy.interior.member.application.port.out.StoredAvatar
 import com.swacademy.interior.member.domain.AuthProvider
 import com.swacademy.interior.member.domain.Member
 import com.swacademy.interior.member.domain.VerificationPurpose
@@ -131,4 +132,16 @@ interface FollowUseCase {
 
     /** 내가 팔로우한 회원, 최근에 팔로우한 순. 탈퇴한 회원은 빠진다 */
     fun following(followerId: String): List<Member>
+}
+
+/** 프로필 사진. 올리지 않았거나 지우면 화면이 기본 아이콘(버섯집)을 그린다 */
+interface MemberAvatarUseCase {
+    /** 새 사진으로 바꾸고 예전 사진은 지운다. 사진으로 읽을 수 없으면 IllegalArgumentException */
+    fun change(memberId: String, photo: ByteArray): Member
+
+    /** 기본 아이콘으로 되돌린다 */
+    fun reset(memberId: String): Member
+
+    /** 활동 중인 회원의 프로필 사진. 없거나 탈퇴한 회원이면 null */
+    fun avatarOf(memberId: String): StoredAvatar?
 }

@@ -82,6 +82,8 @@ private class FollowingTestBoardRepository : BoardRepository {
     private val store = linkedMapOf<String, Board>()
     override fun save(board: Board): Board = board.also { store[it.id] = it }
     override fun findById(id: String): Board? = store[id]
+    override fun findDistinctByPhotosSharedOrderByCreatedAtDesc(shared: Boolean, limit: Limit): List<Board> =
+        store.values.filter { b -> b.photos().any { it.shared == shared } }.reversed().take(limit.max())
     override fun findByOwnerIdOrderByCreatedAtDesc(ownerId: String): List<Board> =
         store.values.filter { it.ownerId == ownerId }.reversed()
     override fun findByVisibilityOrderByCreatedAtDesc(visibility: Visibility, limit: Limit): List<Board> =
@@ -92,4 +94,5 @@ private class FollowingTestBoardRepository : BoardRepository {
         store.remove(board.id)
     }
     override fun existsByPhotosAnalysisId(analysisId: String): Boolean = store.values.any { it.hasPhoto(analysisId) }
+    override fun findByPhotosAnalysisIdIn(analysisIds: Collection<String>): List<Board> = store.values.filter { b -> analysisIds.any(b::hasPhoto) }
 }

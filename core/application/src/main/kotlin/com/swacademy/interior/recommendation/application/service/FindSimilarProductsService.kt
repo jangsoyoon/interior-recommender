@@ -14,6 +14,7 @@ import com.swacademy.interior.recommendation.domain.ProductId
 import com.swacademy.interior.recommendation.domain.RankingPolicy
 import com.swacademy.interior.recommendation.domain.RecommendationException
 import com.swacademy.interior.recommendation.domain.RecommendedItem
+import com.swacademy.interior.recommendation.domain.RoomContext
 import com.swacademy.interior.recommendation.domain.RoomPiece
 import com.swacademy.interior.recommendation.domain.ScoringStrategy
 import org.springframework.stereotype.Service
@@ -40,7 +41,7 @@ class FindSimilarProductsService(
             ?.let(RankingPolicy::normalizeImageSimilarity)
             .orEmpty()
         // 기준 상품 추천과 구분되게 "piece" 를 붙인다 (행동 기록에서 + 버튼 성과를 따로 본다)
-        return rank(piece, candidates, image, command.limit, "piece")
+        return rank(piece, candidates, image, command.limit, "piece", command.currentRoom)
     }
 
     /**
@@ -95,10 +96,21 @@ class FindSimilarProductsService(
         productRepository.findRecommendableByCategory(piece.category)
             .filter { roomFor == null || AudiencePolicy.allows(roomFor, it) }
 
-    private fun rank(piece: RoomPiece, candidates: List<Product>, image: Map<ProductId, Double>, limit: Int, tag: String): SimilarProducts {
+    private fun rank(
+        piece: RoomPiece,
+        candidates: List<Product>,
+        image: Map<ProductId, Double>,
+        limit: Int,
+        tag: String,
+        currentRoom: RoomContext? = null,
+    ): SimilarProducts {
         val hiddenGems = RankingPolicy.hiddenGemsAmong(candidates)
         val ranked = candidates
-            .map { it to scoringStrategy.scoreForPiece(it, piece, image[it.id] ?: 0.0) }
+            .map { candidate ->
+                val similar = scoringStrategy.scoreForPiece(candidate, piece, image[candidate.id] ?: 0.0)
+                val fit = currentRoom?.let { scoringStrategy.currentRoomFit(candidate, it) }
+                candidate to (fit?.let(similar::with) ?: similar)
+            }
             .sortedWith(RankingPolicy.byCompatibility)
         val row = RankingPolicy.composeRow(ranked, limit, hiddenGems, score = { it.second.total() }) { it.first }
         val badges = RankingPolicy.hiddenGemBadges(row.map { it.first }, hiddenGems)

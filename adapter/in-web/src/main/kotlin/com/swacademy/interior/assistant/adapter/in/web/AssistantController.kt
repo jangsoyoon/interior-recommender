@@ -41,9 +41,15 @@ class AssistantController(
             ChatMessage(if (it.role.equals("assistant", ignoreCase = true)) ChatRole.ASSISTANT else ChatRole.USER, it.text)
         }
         val reply = assistant.chat(
-            AssistantCommand(messages, principal?.memberId, body.analysisId?.takeIf { it.isNotBlank() }, body.conversationId?.takeIf { it.isNotBlank() }),
+            AssistantCommand(
+                messages,
+                principal?.memberId,
+                body.analysisId?.takeIf { it.isNotBlank() },
+                body.conversationId?.takeIf { it.isNotBlank() },
+                body.page?.takeIf { it.startsWith("/") },
+            ),
         )
-        return AssistantChatResponse(reply.text, reply.products.map { it.toSummary() }, reply.usedTools, reply.choices, reply.notes, reply.conversationId)
+        return AssistantChatResponse(reply.text, reply.products.map { it.toSummary() }, reply.usedTools, reply.choices, reply.notes, reply.conversationId, reply.criteria)
     }
 }
 
@@ -105,6 +111,8 @@ data class AssistantChatRequest(
     @field:Size(max = 64) val analysisId: String? = null,
     /** 이어 가는 대화 (로그인 회원) */
     @field:Size(max = 64) val conversationId: String? = null,
+    /** 지금 보고 있는 화면 주소 (선택) */
+    @field:Size(max = 200) val page: String? = null,
 )
 
 data class AssistantChatMessage(val role: String, @field:Size(min = 1, max = 1000) val text: String)
@@ -120,4 +128,6 @@ data class AssistantChatResponse(
     val notes: Map<String, String>,
     /** 이 답이 저장된 대화 (로그인 회원만) */
     val conversationId: String?,
+    /** 도우미가 세운 상황 기준. 화면이 다음 질문 때 이 답 끝에 [기준: …] 으로 붙여 보낸다 */
+    val criteria: String? = null,
 )

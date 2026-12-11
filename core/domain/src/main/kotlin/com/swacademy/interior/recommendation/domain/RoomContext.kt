@@ -49,6 +49,9 @@ class RoomContext(
     fun moodCategories(): List<Category> =
         pieces.filter { it.source == PieceSource.MOOD }.map { it.category }.distinct()
 
+    /** 지금 공간 사진에서 찾은 가구들 (원하는 스타일 사진의 가구는 빼고) */
+    fun currentPieces(): List<RoomPiece> = pieces.filter { it.source == PieceSource.ROOM }
+
     /** 사진 속에 이 품목의 가구가 있으면 그 가구 (여러 개면 첫 번째) */
     fun pieceOf(category: Category): RoomPiece? = pieces.firstOrNull { it.category == category }
 }

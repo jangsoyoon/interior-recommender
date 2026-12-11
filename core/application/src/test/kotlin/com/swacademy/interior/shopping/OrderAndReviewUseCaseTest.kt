@@ -4,6 +4,7 @@ import com.swacademy.interior.recommendation.application.fake.CHAIRS
 import com.swacademy.interior.recommendation.application.fake.FakeProductRepository
 import com.swacademy.interior.recommendation.application.fake.TABLES
 import com.swacademy.interior.recommendation.application.fake.product
+import com.swacademy.interior.shopping.application.port.`in`.ConfirmPaymentCommand
 import com.swacademy.interior.shopping.application.port.`in`.OrderFulfillmentUseCase
 import com.swacademy.interior.shopping.application.port.`in`.OrderUseCase
 import com.swacademy.interior.shopping.application.port.`in`.PlaceOrderCommand
@@ -12,6 +13,7 @@ import com.swacademy.interior.shopping.application.port.`in`.WriteReviewCommand
 import com.swacademy.interior.shopping.application.port.out.CartRepository
 import com.swacademy.interior.shopping.application.port.out.MemberReviewRepository
 import com.swacademy.interior.shopping.application.port.out.OrderRepository
+import com.swacademy.interior.shopping.application.port.out.PaymentGatewayPort
 import com.swacademy.interior.shopping.application.service.MemberReviewService
 import com.swacademy.interior.shopping.application.service.OrderFulfillmentService
 import com.swacademy.interior.shopping.application.service.OrderService
@@ -38,7 +40,8 @@ class OrderAndReviewUseCaseTest {
     private val orders = Orders()
     private val reviews = Reviews()
     private val demo = mutableMapOf<String, Set<String>>()
-    private val ordering: OrderUseCase = OrderService(orders, carts, products)
+    private val payments = Payments()
+    private val ordering: OrderUseCase = OrderService(orders, carts, products, payments)
     private val writing: ReviewWritingUseCase = MemberReviewService(reviews, orders, { demo[it].orEmpty() }, products)
     private val schedule = FulfillmentSchedule(Duration.ofSeconds(30), Duration.ofMinutes(2), Duration.ofMinutes(5))
     private val fulfillment: OrderFulfillmentUseCase = OrderFulfillmentService(orders, schedule)
@@ -110,6 +113,68 @@ class OrderAndReviewUseCaseTest {
     }
 
     @Test
+    fun `결제하기는 결제 대기 주문만 만들고, 서버 승인이 끝나야 주문 완료가 되며 장바구니에서 빠진다`() {
+        cartOf("m", "T1" to 2, "C1" to 1)
+
+        val pending = ordering.checkout(PlaceOrderCommand("m", listOf("T1", "C1"))).order
+        assertThat(pending.status).isEqualTo(OrderStatus.PENDING_PAYMENT)
+        assertThat(pending.totalKrw()).isEqualTo(650_000)
+        assertThat(pending.orderName()).endsWith(" 외 1건")
+        assertThat(ordering.orders("m")).isEmpty()                                   // 결제 전에는 주문 내역에 없다
+        assertThat(carts.findById("m")!!.lines()).hasSize(2)                        // 장바구니도 그대로
+        assertThat(fulfillment.advanceDue(Instant.now().plus(Duration.ofHours(1)))).isZero() // 배송도 진행되지 않는다
+
+        val paid = ordering.confirmPayment(ConfirmPaymentCommand("m", pending.id, "pk_1", 650_000)).order
+
+        assertThat(paid.status).isEqualTo(OrderStatus.PLACED)
+        assertThat(paid.paymentKey).isEqualTo("pk_1")
+        assertThat(payments.confirmed).containsExactly(Triple("pk_1", pending.id, 650_000L))
+        assertThat(carts.findById("m")!!.lines()).isEmpty()
+        assertThat(ordering.orders("m").single().order.id).isEqualTo(pending.id)
+        // 성공 화면을 새로고침해도 다시 승인하지 않는다
+        ordering.confirmPayment(ConfirmPaymentCommand("m", pending.id, "pk_1", 650_000))
+        assertThat(payments.confirmed).hasSize(1)
+    }
+
+    @Test
+    fun `결제 금액이 주문 금액과 다르면 토스에 승인을 요청하지 않는다`() {
+        cartOf("m", "T1" to 1)
+        val pending = ordering.checkout(PlaceOrderCommand("m")).order
+
+        assertThatThrownBy { ordering.confirmPayment(ConfirmPaymentCommand("m", pending.id, "pk_1", 1_000)) }
+            .isInstanceOf(OrderException.AmountMismatch::class.java)
+        assertThatThrownBy { ordering.confirmPayment(ConfirmPaymentCommand("other", pending.id, "pk_1", 300_000)) }
+            .isInstanceOf(OrderException.OrderNotFound::class.java)
+        assertThat(payments.confirmed).isEmpty()
+        assertThat(orders.findById(pending.id)!!.status).isEqualTo(OrderStatus.PENDING_PAYMENT)
+    }
+
+    @Test
+    fun `토스가 승인을 거절하면 결제 대기로 남고 장바구니도 그대로다`() {
+        cartOf("m", "T1" to 1)
+        val pending = ordering.checkout(PlaceOrderCommand("m")).order
+        payments.reject = OrderException.PaymentRejected("REJECT_CARD_COMPANY", "카드사에서 거절했어요")
+
+        assertThatThrownBy { ordering.confirmPayment(ConfirmPaymentCommand("m", pending.id, "pk_1", 300_000)) }
+            .isInstanceOf(OrderException.PaymentRejected::class.java)
+        assertThat(orders.findById(pending.id)!!.status).isEqualTo(OrderStatus.PENDING_PAYMENT)
+        assertThat(carts.findById("m")!!.lines()).hasSize(1)
+    }
+
+    @Test
+    fun `가격 모르는 상품만 고르면 결제할 수 없고, 결제한 주문을 취소하면 결제도 취소한다`() {
+        cartOf("m", "T1" to 1, "C2" to 1)
+        assertThatThrownBy { ordering.checkout(PlaceOrderCommand("m", listOf("C2"))) }
+            .isInstanceOf(OrderException.NothingToPay::class.java)
+
+        val pending = ordering.checkout(PlaceOrderCommand("m", listOf("T1"))).order
+        ordering.confirmPayment(ConfirmPaymentCommand("m", pending.id, "pk_9", 300_000))
+        ordering.cancel("m", pending.id)
+
+        assertThat(payments.cancelled).containsExactly("pk_9")
+    }
+
+    @Test
     fun `리뷰를 지우면 목록에서 빠지고, 없는 리뷰는 지울 수 없다`() {
         demo["demo"] = setOf("C1")
         writing.write(WriteReviewCommand("demo", "C1", 4, "편해요", "앉기 편하고 가벼워요"))
@@ -118,6 +183,19 @@ class OrderAndReviewUseCaseTest {
 
         assertThat(writing.myReviews("demo")).isEmpty()
         assertThatThrownBy { writing.delete("demo", "C1") }.isInstanceOf(ReviewException.ReviewNotFound::class.java)
+    }
+}
+
+private class Payments : PaymentGatewayPort {
+    val confirmed = mutableListOf<Triple<String, String, Long>>()
+    val cancelled = mutableListOf<String>()
+    var reject: OrderException? = null
+    override fun confirm(paymentKey: String, orderId: String, amountKrw: Long) {
+        reject?.let { throw it }
+        confirmed += Triple(paymentKey, orderId, amountKrw)
+    }
+    override fun cancel(paymentKey: String, reason: String) {
+        cancelled += paymentKey
     }
 }
 

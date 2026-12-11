@@ -1,16 +1,19 @@
 package com.swacademy.interior.analysis.application.service
 
 import com.swacademy.interior.analysis.application.port.`in`.DiscardRoomAnalysisUseCase
+import com.swacademy.interior.analysis.application.port.`in`.FindInPhotoUseCase
 import com.swacademy.interior.analysis.application.port.`in`.GetRoomAnalysisUseCase
 import com.swacademy.interior.analysis.application.port.`in`.PhotoUpload
 import com.swacademy.interior.analysis.application.port.`in`.RecordRoomAnalysisResultUseCase
 import com.swacademy.interior.analysis.application.port.`in`.RequestRoomAnalysisCommand
 import com.swacademy.interior.analysis.application.port.`in`.RequestRoomAnalysisUseCase
 import com.swacademy.interior.analysis.application.port.out.AnalysisJobQueuePort
+import com.swacademy.interior.analysis.application.port.out.MySpaceRepository
 import com.swacademy.interior.analysis.application.port.out.PhotoKind
 import com.swacademy.interior.analysis.application.port.out.PhotoStoragePort
 import com.swacademy.interior.analysis.application.port.out.RoomAnalysisRepository
 import com.swacademy.interior.analysis.domain.RoomAnalysis
+import com.swacademy.interior.analysis.domain.RoomFurniture
 import com.swacademy.interior.analysis.domain.RoomAnalysisException
 import com.swacademy.interior.analysis.domain.RoomProfile
 import org.springframework.stereotype.Service
@@ -24,7 +27,9 @@ class RoomAnalysisService(
     private val repository: RoomAnalysisRepository,
     private val photoStorage: PhotoStoragePort,
     private val jobQueue: AnalysisJobQueuePort,
-) : RequestRoomAnalysisUseCase, GetRoomAnalysisUseCase, RecordRoomAnalysisResultUseCase, DiscardRoomAnalysisUseCase {
+    /** 누군가의 내 공간인 분석은 지우지 않는다 (보드에서 실제 집 사진을 빼도 내 공간에는 남게). 테스트는 비워도 된다 */
+    private val mySpaces: MySpaceRepository? = null,
+) : RequestRoomAnalysisUseCase, GetRoomAnalysisUseCase, RecordRoomAnalysisResultUseCase, DiscardRoomAnalysisUseCase, FindInPhotoUseCase {
 
     override fun request(command: RequestRoomAnalysisCommand): RoomAnalysis {
         validate(command.roomPhoto, "공간 사진")
@@ -33,7 +38,7 @@ class RoomAnalysisService(
         val id = RoomAnalysis.newId()
         val roomPath = store(id, PhotoKind.ROOM, command.roomPhoto, "공간 사진")
         val moodPath = command.moodPhoto?.let { store(id, PhotoKind.MOOD, it, "분위기 사진") }
-        val analysis = repository.save(RoomAnalysis.request(id, roomPath, moodPath))
+        val analysis = repository.save(RoomAnalysis.request(id, roomPath, moodPath, space = command.space, audience = command.audience))
 
         // 워커가 아직 커밋되지 않은 작업을 읽지 않도록, 커밋이 끝난 뒤에 큐에 넣는다
         afterCommit { jobQueue.enqueue(id) }
@@ -50,7 +55,24 @@ class RoomAnalysisService(
 
     override fun fail(analysisId: String, reason: String) = load(analysisId).fail(reason)
 
+    override fun addFound(analysisId: String, piece: RoomFurniture, embedding: FloatArray?): Int =
+        load(analysisId).addFoundPiece(piece, embedding)
+
+    override fun findMissed(analysisId: String, category: String) = load(analysisId).markFindMissed(category)
+
+    override fun find(analysisId: String, category: String): Int? {
+        require(CATEGORY_NAME.matches(category)) { "품목 이름이 올바르지 않습니다" }
+        val analysis = load(analysisId)
+        check(analysis.isDone()) { "사진 분석이 끝난 뒤에 찾을 수 있어요" }
+        val existing = analysis.profile()!!.furniture.indexOfFirst { it.category == category && it.box != null }
+        if (existing >= 0) return existing
+        analysis.retryFind(category)
+        jobQueue.enqueueFind(analysisId, category)
+        return null
+    }
+
     override fun discard(analysisId: String) {
+        if (mySpaces?.existsByAnalysisId(analysisId) == true) return
         val analysis = repository.findById(analysisId) ?: return
         repository.delete(analysis)
         // 커밋 전에 파일을 지우면, 롤백됐을 때 기록만 남고 사진이 없는 상태가 된다
@@ -89,5 +111,7 @@ class RoomAnalysisService(
     companion object {
         private const val MAX_PHOTO_BYTES = 10 * 1024 * 1024
         private val ALLOWED_TYPES = setOf("image/jpeg", "image/png", "image/webp")
+        /** 카탈로그 품목 이름 모양 (예: "Comforter Sets", "Table & Chair Sets") */
+        private val CATEGORY_NAME = Regex("^[A-Za-z][A-Za-z &-]{1,40}$")
     }
 }

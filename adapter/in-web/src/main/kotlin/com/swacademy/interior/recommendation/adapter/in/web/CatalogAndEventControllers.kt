@@ -2,8 +2,10 @@ package com.swacademy.interior.recommendation.adapter.`in`.web
 
 import com.swacademy.interior.member.adapter.`in`.web.MemberPrincipal
 import com.swacademy.interior.recommendation.application.port.`in`.BrowseCatalogUseCase
+import com.swacademy.interior.recommendation.application.port.`in`.CountProductsUseCase
 import com.swacademy.interior.recommendation.application.port.`in`.ExportDayQuery
 import com.swacademy.interior.recommendation.application.port.`in`.ExportInteractionsUseCase
+import com.swacademy.interior.recommendation.application.port.`in`.ProductSpecUseCase
 import com.swacademy.interior.recommendation.application.port.`in`.RecordInteractionsUseCase
 import com.swacademy.interior.recommendation.application.port.`in`.SearchProductsQuery
 import com.swacademy.interior.recommendation.domain.CatalogSort
@@ -13,6 +15,7 @@ import com.swacademy.interior.recommendation.domain.InteractionType
 import com.swacademy.interior.recommendation.domain.PriceRange
 import com.swacademy.interior.recommendation.domain.Product
 import com.swacademy.interior.recommendation.domain.ProductId
+import com.swacademy.interior.recommendation.domain.ProductSpec
 import jakarta.validation.Valid
 import jakarta.validation.constraints.Min
 import jakarta.validation.constraints.NotBlank
@@ -35,7 +38,32 @@ import java.time.LocalDate
 @RequestMapping("/api/v1")
 class CatalogController(
     private val browseCatalog: BrowseCatalogUseCase,
+    /** 상세 화면의 크기·수납·조립 (스펙을 뽑은 상품만) */
+    private val specs: ProductSpecUseCase,
+    private val countProducts: CountProductsUseCase,
 ) {
+    /**
+     * 목록 화면의 "전체 N개": GET /products 와 같은 조건(품목·가격·검색어·브랜드·태그)에 맞는 상품 수.
+     * 필터를 고를 때마다 화면이 다시 묻는다
+     */
+    @GetMapping("/products/count")
+    fun count(
+        @RequestParam(required = false) query: String?,
+        @RequestParam(required = false) category: String?,
+        @RequestParam(required = false) categories: String?,
+        @RequestParam(required = false) minPrice: Long?,
+        @RequestParam(required = false) maxPrice: Long?,
+        @RequestParam(required = false) brand: String?,
+        @RequestParam(required = false) tag: String?,
+    ): ProductCountResponse {
+        val picked = (listOfNotNull(category) + categories.orEmpty().split("|"))
+            .map { it.trim() }.filter { it.isNotEmpty() }.map(::Category).toSet()
+        val count = countProducts.count(
+            SearchProductsQuery(keyword = query, categories = picked, price = PriceRange(minPrice, maxPrice), brand = brand, tag = tag)
+        )
+        return ProductCountResponse(count)
+    }
+
     @GetMapping("/products")
     fun search(
         @RequestParam(required = false) query: String?,
@@ -74,11 +102,16 @@ class CatalogController(
 
     /** 상품 상세 화면 */
     @GetMapping("/products/{itemId}")
-    fun product(@PathVariable itemId: String): ProductDetailResponse = browseCatalog.product(ProductId(itemId)).toDetail()
+    fun product(@PathVariable itemId: String): ProductDetailResponse {
+        val product = browseCatalog.product(ProductId(itemId))
+        return product.toDetail(specs.specsOf(listOf(product.id))[product.id])
+    }
 
     @GetMapping("/categories/anchors")
     fun anchorCategories(): List<String> = browseCatalog.anchorCategories().map { it.name }
 }
+
+data class ProductCountResponse(val count: Long)
 
 data class ProductSummaryResponse(
     val itemId: String,
@@ -116,9 +149,26 @@ data class ProductDetailResponse(
     val audience: String,
     val priceKrw: Int? = null,
     val priceEstimated: Boolean = false,
+    /** 상품 설명에서 뽑은 크기·수납·조립. 스펙이 없는 상품은 null */
+    val spec: ProductSpecResponse? = null,
 )
 
-fun Product.toDetail() = ProductDetailResponse(
+/** 상세 화면용 스펙 (모르는 값은 null) */
+data class ProductSpecResponse(
+    val widthCm: Int?,
+    val depthCm: Int?,
+    val heightCm: Int?,
+    val drawers: Int?,
+    val shelves: Int?,
+    val doors: Int?,
+    val seats: Int?,
+    /** none(완제품) / easy / hard */
+    val assembly: String?,
+)
+
+fun ProductSpec.toResponse() = ProductSpecResponse(widthCm, depthCm, heightCm, drawers, shelves, doors, seats, assembly)
+
+fun Product.toDetail(spec: ProductSpec? = null) = ProductDetailResponse(
     itemId = id.value,
     name = name,
     category = category.name,
@@ -133,6 +183,7 @@ fun Product.toDetail() = ProductDetailResponse(
     audience = audience.name,
     priceKrw = price?.krw,
     priceEstimated = price?.estimated ?: false,
+    spec = spec?.toResponse(),
 )
 
 fun Product.toSummary() = ProductSummaryResponse(

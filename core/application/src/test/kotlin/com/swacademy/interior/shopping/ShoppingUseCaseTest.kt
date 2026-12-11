@@ -80,6 +80,9 @@ class ShoppingUseCaseTest {
         assertThat(bookmarks.unbookmark(me, "T1")).isTrue()
         assertThat(bookmarks.unbookmark(me, "T1")).isFalse()
         assertThat(bookmarks.bookmarks("someone-else")).isEmpty()
+        bookmarks.bookmark("someone-else", "C1")
+        assertThat(bookmarks.bookmarkCount("C1")).isEqualTo(2) // 나 + 다른 사람
+        assertThat(bookmarks.bookmarkCount("T1")).isZero()
     }
 
     @Test
@@ -112,4 +115,5 @@ private class InMemoryBookmarks : BookmarkRepository {
     override fun delete(bookmark: Bookmark) {
         store.remove(bookmark)
     }
+    override fun countByItemId(itemId: String): Long = store.count { it.itemId == itemId }.toLong()
 }

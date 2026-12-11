@@ -1,5 +1,6 @@
 package com.swacademy.interior.analysis.domain
 
+import com.swacademy.interior.recommendation.domain.Audience
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.EnumType
@@ -109,6 +110,24 @@ class RoomAnalysis private constructor(
     var completedAt: Instant? = null
         protected set
 
+    /** 무슨 공간인지 (거실·침실·다이닝 …). 고르지 않았으면 null */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "space")
+    var space: SpaceType? = null
+        protected set
+
+    /** 누가 쓰는 공간인지 (어른·아이·아기). 고르지 않았으면 null */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "audience")
+    var audience: Audience? = null
+        protected set
+
+    /** 무슨 공간이고 누가 쓰는지 적는다 (요청할 때, 나중에 "내 공간"에서 고칠 때) */
+    fun describe(space: SpaceType?, audience: Audience?) {
+        this.space = space
+        this.audience = audience
+    }
+
     @JdbcTypeCode(SqlTypes.ARRAY)
     @Column(name = "styles", nullable = false)
     protected var styles: Array<String> = emptyArray()
@@ -149,6 +168,11 @@ class RoomAnalysis private constructor(
     @Column(name = "furniture_embeddings", nullable = false)
     protected var furnitureEmbeddings: Array<String> = emptyArray()
 
+    /** "더 찾아 줘"를 했지만 워커가 사진에서 못 찾은 품목 (화면이 기다리지 않고 바로 "못 찾았어요"를 보여 준다) */
+    @JdbcTypeCode(SqlTypes.ARRAY)
+    @Column(name = "missed_finds", nullable = false)
+    protected var missedFinds: Array<String> = emptyArray()
+
     fun startProcessing() {
         check(status == AnalysisStatus.PENDING) { transitionError("PROCESSING") }
         status = AnalysisStatus.PROCESSING
@@ -186,6 +210,35 @@ class RoomAnalysis private constructor(
         status = AnalysisStatus.DONE
         completedAt = at
     }
+
+    /**
+     * 사용자가 "이 사진에서 ○○도 찾아 줘"라고 해서 워커가 뒤늦게 찾아낸 가구를 덧붙인다 (분석이 끝난 사진에만).
+     * 같은 품목이 이미 있으면 덧붙이지 않고 그 자리를 돌려준다.
+     * @return 이 가구의 순서 (profile().furniture 의 index. 닮은 상품 찾기에 쓴다)
+     */
+    fun addFoundPiece(piece: RoomFurniture, embedding: FloatArray?): Int {
+        check(isDone()) { "분석이 끝난 사진에만 가구를 더할 수 있습니다: $id" }
+        require(embedding == null || isUsable(embedding)) { "가구 벡터가 비어 있거나 숫자가 아닌 값이 있습니다" }
+        val existing = furniture.indexOfFirst { RoomFurniture.decode(it)?.category == piece.category }
+        if (existing >= 0) return existing
+        // 가구 벡터는 가구와 같은 순서·개수로 맞춘다 (예전 분석은 벡터가 비어 있을 수 있다)
+        val vectors = Array(furniture.size) { furnitureEmbeddings.getOrElse(it) { "" } }
+        furniture += piece.encode()
+        furnitureEmbeddings = vectors + embedding?.let { Base64.getEncoder().encodeToString(toBytes(it)) }.orEmpty()
+        return furniture.size - 1
+    }
+
+    /** 워커가 그 품목을 사진에서 못 찾았다 */
+    fun markFindMissed(category: String) {
+        if (category !in missedFinds) missedFinds += category
+    }
+
+    /** 다시 찾아 달라고 하면 예전 "못 찾음"은 지운다 */
+    fun retryFind(category: String) {
+        missedFinds = missedFinds.filterNot { it == category }.toTypedArray()
+    }
+
+    fun missedFinds(): Set<String> = missedFinds.toSet()
 
     fun fail(reason: String, at: Instant = Instant.now()) {
         check(status == AnalysisStatus.PENDING || status == AnalysisStatus.PROCESSING) { transitionError("FAILED") }
@@ -225,8 +278,14 @@ class RoomAnalysis private constructor(
     companion object {
         fun newId(): String = UUID.randomUUID().toString()
 
-        fun request(id: String, roomPhotoPath: String, moodPhotoPath: String?, at: Instant = Instant.now()) =
-            RoomAnalysis(id, roomPhotoPath, moodPhotoPath, at)
+        fun request(
+            id: String,
+            roomPhotoPath: String,
+            moodPhotoPath: String?,
+            at: Instant = Instant.now(),
+            space: SpaceType? = null,
+            audience: Audience? = null,
+        ) = RoomAnalysis(id, roomPhotoPath, moodPhotoPath, at).also { it.describe(space, audience) }
 
         private fun isUsable(v: FloatArray): Boolean = v.isNotEmpty() && v.all { it.isFinite() }
 
@@ -243,4 +302,8 @@ sealed class RoomAnalysisException(message: String) : RuntimeException(message) 
     class NotFound(val analysisId: String) : RoomAnalysisException("분석을 찾을 수 없습니다: $analysisId")
     class InvalidPhoto(reason: String) : RoomAnalysisException(reason)
     class PhotoNotFound(val analysisId: String, kind: String) : RoomAnalysisException("사진을 찾을 수 없습니다: $analysisId ($kind)")
+    /** 없거나 다른 회원의 내 공간 (남의 공간이 있는지도 알리지 않게 같은 예외) */
+    class SpaceNotFound(val spaceId: String) : RoomAnalysisException("내 공간을 찾을 수 없습니다: $spaceId")
+    /** 같은 방(공간 종류 + 쓰는 사람)이 이미 내 공간에 있다. 교체하려면 replaceSpaceId 로 보낸다 */
+    class SpaceTaken(val existingSpaceId: String, name: String) : RoomAnalysisException("이미 '$name'이(가) 내 공간에 있어요. 교체하거나 공간 종류·쓰는 사람을 바꿔 주세요")
 }

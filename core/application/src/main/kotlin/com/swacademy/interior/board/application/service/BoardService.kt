@@ -41,7 +41,8 @@ class BoardService(
         val board = ownBoard(memberId, boardId)
         val photoIds = board.photos().map { it.analysisId }
         boards.delete(board)
-        photoIds.forEach(discardAnalysis::discard)
+        // 다른 보드에 저장돼 있는 사진(남이 저장한 내 사진, 내가 저장한 남의 사진)은 그대로 둔다
+        photoIds.filterNot(boards::existsByPhotosAnalysisId).forEach(discardAnalysis::discard)
     }
 
     override fun pin(command: PinCommand): Boolean {

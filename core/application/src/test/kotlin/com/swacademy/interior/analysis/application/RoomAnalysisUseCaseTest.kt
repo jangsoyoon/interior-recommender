@@ -1,6 +1,7 @@
 package com.swacademy.interior.analysis.application
 
 import com.swacademy.interior.analysis.application.port.`in`.DiscardRoomAnalysisUseCase
+import com.swacademy.interior.analysis.application.port.`in`.FindInPhotoUseCase
 import com.swacademy.interior.analysis.application.port.`in`.GetRoomAnalysisUseCase
 import com.swacademy.interior.analysis.application.port.`in`.PhotoUpload
 import com.swacademy.interior.analysis.application.port.`in`.RecordRoomAnalysisResultUseCase
@@ -15,7 +16,10 @@ import com.swacademy.interior.analysis.application.service.RoomAnalysisService
 import com.swacademy.interior.analysis.domain.AnalysisStatus
 import com.swacademy.interior.analysis.domain.RoomAnalysis
 import com.swacademy.interior.analysis.domain.RoomAnalysisException
+import com.swacademy.interior.analysis.domain.RoomFurniture
 import com.swacademy.interior.analysis.domain.RoomProfile
+import com.swacademy.interior.analysis.domain.SpaceType
+import com.swacademy.interior.recommendation.domain.Audience
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
@@ -32,8 +36,61 @@ class RoomAnalysisUseCaseTest {
     private val get: GetRoomAnalysisUseCase = service
     private val record: RecordRoomAnalysisResultUseCase = service
     private val discard: DiscardRoomAnalysisUseCase = service
+    private val findInPhoto: FindInPhotoUseCase = service
 
     private fun jpeg() = PhotoUpload("room.jpg", "image/jpeg", ByteArray(100) { 1 })
+
+    @Test
+    fun `무슨 공간인지와 누가 쓰는지를 받아 두고, 고르지 않으면 비워 둔다`() {
+        val dining = request.request(RequestRoomAnalysisCommand(roomPhoto = jpeg(), space = SpaceType.DINING, audience = Audience.KIDS)).id
+        val plain = request.request(RequestRoomAnalysisCommand(roomPhoto = jpeg())).id
+
+        assertThat(get.get(dining).space).isEqualTo(SpaceType.DINING)
+        assertThat(get.get(dining).audience).isEqualTo(Audience.KIDS)
+        assertThat(get.get(plain).space).isNull()
+        assertThat(SpaceType.of("living")).isEqualTo(SpaceType.LIVING)
+        assertThat(SpaceType.of("")).isNull()
+    }
+
+    @Test
+    fun `사진에 없는 품목을 찾아 달라 하면 워커에 맡기고, 찾아 온 가구는 분석 끝에 덧붙는다`() {
+        val id = request.request(RequestRoomAnalysisCommand(roomPhoto = jpeg())).id
+        val bed = RoomFurniture("Beds", box = listOf(0.1, 0.5, 0.9, 0.9))
+        record.complete(id, RoomProfile(styles = setOf("Modern"), furniture = listOf(bed)))
+
+        assertThat(findInPhoto.find(id, "Beds")).isEqualTo(0)
+        assertThat(findInPhoto.find(id, "Comforter Sets")).isNull()
+        assertThat(queue.finds).containsExactly(id to "Comforter Sets")
+
+        val index = record.addFound(id, RoomFurniture("Comforter Sets", box = listOf(0.2, 0.5, 0.8, 0.8)), floatArrayOf(0.6f, 0.8f))
+        val analysis = get.get(id)
+
+        assertThat(index).isEqualTo(1)
+        assertThat(analysis.profile()!!.furniture.map { it.category }).containsExactly("Beds", "Comforter Sets")
+        assertThat(analysis.furnitureEmbedding(1)).containsExactly(0.6f, 0.8f)
+        assertThat(record.addFound(id, RoomFurniture("Comforter Sets"), null)).isEqualTo(1)
+    }
+
+    @Test
+    fun `못 찾은 품목은 표시해 두고, 다시 찾아 달라 하면 표시를 지운다`() {
+        val id = request.request(RequestRoomAnalysisCommand(roomPhoto = jpeg())).id
+        record.complete(id, RoomProfile(styles = setOf("Modern")))
+
+        findInPhoto.find(id, "Wall Art")
+        record.findMissed(id, "Wall Art")
+        assertThat(get.get(id).missedFinds()).containsExactly("Wall Art")
+
+        findInPhoto.find(id, "Wall Art")
+        assertThat(get.get(id).missedFinds()).isEmpty()
+    }
+
+    @Test
+    fun `분석이 끝나기 전에는 품목을 더 찾을 수 없고, 이상한 품목 이름은 거절한다`() {
+        val id = request.request(RequestRoomAnalysisCommand(roomPhoto = jpeg())).id
+
+        assertThatThrownBy { findInPhoto.find(id, "Comforter Sets") }.isInstanceOf(IllegalStateException::class.java)
+        assertThatThrownBy { findInPhoto.find(id, "../etc") }.isInstanceOf(IllegalArgumentException::class.java)
+    }
 
     @Test
     fun `분석을 요청하면 사진을 저장하고 대기 상태로 큐에 넣는다`() {
@@ -136,7 +193,11 @@ private class FakePhotoStorage : PhotoStoragePort {
 
 private class FakeJobQueue : AnalysisJobQueuePort {
     val enqueued = mutableListOf<String>()
+    val finds = mutableListOf<Pair<String, String>>()
     override fun enqueue(analysisId: String) {
         enqueued += analysisId
+    }
+    override fun enqueueFind(analysisId: String, category: String) {
+        finds += analysisId to category
     }
 }

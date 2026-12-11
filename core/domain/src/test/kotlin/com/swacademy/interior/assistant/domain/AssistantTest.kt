@@ -41,4 +41,12 @@ class AssistantTest {
         assertThatThrownBy { ChatMessage(ChatRole.USER, "  ") }.isInstanceOf(IllegalArgumentException::class.java)
         assertThatThrownBy { ChatMessage(ChatRole.USER, "가".repeat(1_001)) }.isInstanceOf(IllegalArgumentException::class.java)
     }
+
+    @Test
+    fun `추천 설명은 이유·장점·아쉬운 점·순위 까닭을 한 줄로 담고, 빈 값과 구분 기호는 걸러진다`() {
+        val note = PickNote("월넛 톤 ¦ 서랍", pros = listOf("수납 넉넉", " ", "a", "b", "c", "d"), con = "", rankWhy = "가장 잘 맞아요", tags = listOf("원목", "원목", " "))
+
+        assertThat(note.encode()).isEqualTo("월넛 톤 서랍 ¦ +수납 넉넉 ¦ +a ¦ +b ¦ +c ¦ #가장 잘 맞아요 ¦ @원목")
+        assertThat(PickNote(" ").isEmpty()).isTrue()
+    }
 }

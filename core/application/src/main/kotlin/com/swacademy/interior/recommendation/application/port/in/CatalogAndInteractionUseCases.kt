@@ -20,6 +20,14 @@ interface BrowseCatalogUseCase {
     fun anchorCategories(): List<Category>
 }
 
+/**
+ * 목록 화면의 "전체 N개": 검색과 같은 조건(품목·가격·검색어·브랜드·태그)에 맞는 상품 수.
+ * 정렬·쪽은 개수와 상관없어 SearchProductsQuery 의 limit·offset·sort 는 보지 않는다
+ */
+interface CountProductsUseCase {
+    fun count(query: SearchProductsQuery): Long
+}
+
 data class SearchProductsQuery(
     val keyword: String? = null,
     /** 이 품목들 중에서 (비우면 모든 품목). 화면의 큰 분류(예: 침구 = 이불·커버·퀼트…)를 한 번에 찾는다 */

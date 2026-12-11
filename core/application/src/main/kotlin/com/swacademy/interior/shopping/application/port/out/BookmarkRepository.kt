@@ -15,4 +15,7 @@ interface BookmarkRepository : Repository<Bookmark, String> {
     fun findByMemberIdAndItemIdIn(memberId: String, itemIds: Collection<String>): List<Bookmark>
 
     fun delete(bookmark: Bookmark)
+
+    /** 이 상품을 담은(북마크한) 사람 수 */
+    fun countByItemId(itemId: String): Long
 }

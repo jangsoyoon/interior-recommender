@@ -100,4 +100,5 @@ private class BytesPhotoStorage : PhotoStoragePort {
 
 private object NoQueue : AnalysisJobQueuePort {
     override fun enqueue(analysisId: String) = Unit
+    override fun enqueueFind(analysisId: String, category: String) = Unit
 }

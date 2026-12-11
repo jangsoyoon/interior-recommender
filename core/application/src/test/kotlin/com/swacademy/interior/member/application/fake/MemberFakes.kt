@@ -1,5 +1,7 @@
 package com.swacademy.interior.member.application.fake
 
+import com.swacademy.interior.member.application.port.out.AvatarStoragePort
+import com.swacademy.interior.member.application.port.out.StoredAvatar
 import com.swacademy.interior.member.application.port.out.AnonymousLinkRepository
 import com.swacademy.interior.member.application.port.out.EmailVerificationRepository
 import com.swacademy.interior.member.application.port.out.MemberIdentityRepository
@@ -103,4 +105,11 @@ class FakeMail : VerificationMailPort {
         sent += Triple(email, code, purpose)
     }
     fun lastCode(): String = sent.last().second
+}
+
+/** 프로필 사진을 다루지 않는 테스트용 */
+object NoAvatarStorage : AvatarStoragePort {
+    override fun store(memberId: String, bytes: ByteArray): String = "avatars/$memberId.jpg"
+    override fun read(path: String): StoredAvatar? = null
+    override fun delete(path: String) = Unit
 }

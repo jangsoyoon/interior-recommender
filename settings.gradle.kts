@@ -14,5 +14,6 @@ include(
     ":adapter:out-security",
     ":adapter:out-oauth",
     ":adapter:out-llm",
+    ":adapter:out-payment",
     ":bootstrap",
 )

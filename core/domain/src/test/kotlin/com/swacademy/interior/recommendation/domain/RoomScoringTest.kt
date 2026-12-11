@@ -105,4 +105,33 @@ class RoomScoringTest {
         assertThat(scoring.scoreForRoom(woodDesk, room).pointsOf(ScoreKind.ROOM_PIECE)).isZero()
         assertThat(scoring.scoreForRoom(framedArt, room).pointsOf(ScoreKind.ROOM_PIECE)).isZero()
     }
+
+    @Test
+    fun `지금 공간 어울림은 지금 공간 사진 속 가구만 보고 원하는 스타일 가구는 보지 않는다`() {
+        val room = RoomContext(
+            colors = setOf("Pink"), materials = setOf("Rattan"),
+            pieces = listOf(
+                RoomPiece(Category("Beds"), colors = setOf("Brown"), finishes = setOf("Light Wood"), materials = setOf("Wood")),
+                RoomPiece(Category("Sofas"), colors = setOf("Pink"), materials = setOf("Rattan"), source = PieceSource.MOOD),
+            ),
+        )
+        val woodBrown = product("W", ProductAttributes(colors = setOf(Color("Brown")), finishes = setOf("Light Wood"), materials = setOf("Wood")))
+        val rattanPink = product("R", ProductAttributes(colors = setOf(Color("Pink")), materials = setOf("Rattan")))
+
+        // 0.3 × (색 3 × 1/1 + 마감 2 + 소재 1.5) = 1.95
+        val fit = scoring.currentRoomFit(woodBrown, room)!!
+        assertThat(fit.kind).isEqualTo(ScoreKind.CURRENT_ROOM)
+        assertThat(fit.points).isCloseTo(1.95, org.assertj.core.data.Offset.offset(1e-9))
+        assertThat(fit.reason).startsWith(WeightedCompatibilityScoring.CURRENT_ROOM_REASON)
+        // 분석값(섞인 값)과 원하는 스타일 가구에만 있는 색·소재는 점수가 없다
+        assertThat(scoring.currentRoomFit(rattanPink, room)).isNull()
+    }
+
+    @Test
+    fun `배수가 0이면 지금 공간 어울림을 매기지 않는다`() {
+        val off = WeightedCompatibilityScoring(CompatibilityWeights(currentRoomFit = 0.0))
+        val room = RoomContext(pieces = listOf(RoomPiece(Category("Beds"), materials = setOf("Wood"))))
+
+        assertThat(off.currentRoomFit(product("W", ProductAttributes(materials = setOf("Wood"))), room)).isNull()
+    }
 }

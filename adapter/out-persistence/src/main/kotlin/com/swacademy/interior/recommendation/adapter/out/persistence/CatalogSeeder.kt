@@ -39,7 +39,10 @@ class CatalogSeeder(
         val dir = Path.of(configured)
         val (products, removed) = seedProducts(listOf(dir.resolve("products.csv")) + optional(dir.resolve(KOREAN_PRODUCTS)))
         val complements = seedComplements(listOf(dir.resolve("complements.csv")) + optional(dir.resolve(KOREAN_COMPLEMENTS)))
-        log.info("카탈로그 적재 완료: 상품 {}개 (빠진 예전 상품 {}개 삭제), 품목 연결 {}건 ({})", products, removed, complements, dir)
+        val specs = optional(dir.resolve(SPECS)).firstOrNull()?.let(::seedSpecs) ?: 0
+        val descriptions = optional(dir.resolve(DESCRIPTIONS)).firstOrNull()?.let(::seedDescriptions) ?: 0
+        log.info("상품 설명 글 {}개", descriptions)
+        log.info("카탈로그 적재 완료: 상품 {}개 (빠진 예전 상품 {}개 삭제), 품목 연결 {}건, 스펙 {}개 ({})", products, removed, complements, specs, dir)
     }
 
     private fun optional(file: Path): List<Path> = if (Files.isRegularFile(file)) listOf(file) else emptyList()
@@ -81,6 +84,47 @@ class CatalogSeeder(
             ps.setString(1, r["anchor_category"])
             ps.setString(2, r["target_category"])
             ps.setInt(3, r["sort_order"].toInt())
+        }
+        return records.size
+    }
+
+    /** 상품 스펙(product_specs.csv)을 통째로 바꾼다. 카탈로그에 없는 상품의 스펙은 넣지 않는다 */
+    private fun seedSpecs(file: Path): Int {
+        val known = jdbcTemplate.queryForList("select item_id from product", String::class.java).toHashSet()
+        val records = readCsv(file).filter { it["item_id"] in known }
+        jdbcTemplate.update("delete from product_spec")
+        jdbcTemplate.batchUpdate(
+            """
+            insert into product_spec (item_id, width_cm, depth_cm, height_cm, drawers, shelves, doors, storage, seats,
+                                      assembly, tone, size, highlights)
+            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """.trimIndent(),
+            records, BATCH_SIZE,
+        ) { ps, r ->
+            ps.setString(1, r["item_id"])
+            listOf("width_cm", "depth_cm", "height_cm", "drawers", "shelves", "doors", "storage", "seats").forEachIndexed { i, col ->
+                r[col].toIntOrNull()?.let { ps.setInt(i + 2, it) } ?: ps.setNull(i + 2, Types.INTEGER)
+            }
+            ps.setNullableString(10, r["assembly"])
+            r["tone"].toIntOrNull()?.let { ps.setInt(11, it) } ?: ps.setNull(11, Types.INTEGER)
+            ps.setNullableString(12, r["size"])
+            ps.setTextArray(13, r["highlights"])
+        }
+        return records.size
+    }
+
+    /** 상품 설명 글(product_descriptions.csv)을 통째로 바꾼다. 카탈로그에 없는 상품은 넣지 않는다 */
+    private fun seedDescriptions(file: Path): Int {
+        val known = jdbcTemplate.queryForList("select item_id from product", String::class.java).toHashSet()
+        val records = readCsv(file).filter { it["item_id"] in known && it["body"].isNotBlank() }
+        jdbcTemplate.update("delete from product_description")
+        // reviews 열은 리뷰 근거를 넣은 뒤(export_descriptions.py)부터 있다. 없으면 빈 글
+        val hasReviews = records.firstOrNull()?.isMapped("reviews") == true
+        jdbcTemplate.batchUpdate("insert into product_description (item_id, source, body, reviews) values (?, ?, ?, ?)", records, BATCH_SIZE) { ps, r ->
+            ps.setString(1, r["item_id"])
+            ps.setString(2, r["source"])
+            ps.setString(3, r["body"])
+            ps.setString(4, if (hasReviews) r["reviews"] else "")
         }
         return records.size
     }
@@ -130,6 +174,10 @@ class CatalogSeeder(
         private const val BATCH_SIZE = 500
         const val KOREAN_PRODUCTS = "products_kr.csv"
         const val KOREAN_COMPLEMENTS = "complements_kr.csv"
+        /** 상품 스펙 (interior-data scripts/extract_specs.py export). 없으면 적재하지 않는다 */
+        const val SPECS = "product_specs.csv"
+        /** 상품 설명 글 (interior-data scripts/export_descriptions.py). 없으면 적재하지 않는다 */
+        const val DESCRIPTIONS = "product_descriptions.csv"
 
         private val UPSERT_PRODUCT = """
             insert into product (item_id, name, title, category, scope, image_url, review_count,

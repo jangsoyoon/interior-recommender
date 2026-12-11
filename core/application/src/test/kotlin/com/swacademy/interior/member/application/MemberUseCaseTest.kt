@@ -1,5 +1,6 @@
 package com.swacademy.interior.member.application
 
+import com.swacademy.interior.member.application.fake.NoAvatarStorage
 import com.swacademy.interior.member.application.port.`in`.LinkAnonymousHistoryUseCase
 import com.swacademy.interior.member.application.port.`in`.ManageMemberUseCase
 import com.swacademy.interior.member.application.port.`in`.MemberDirectoryUseCase
@@ -27,7 +28,7 @@ class MemberUseCaseTest {
     private val identities = FakeIdentityRepository()
     private val credentials = FakeCredentialRepository()
     private val socialUnlink = FakeSocialUnlink()
-    private val service = MemberService(members, links, identities, credentials, socialUnlink)
+    private val service = MemberService(members, links, identities, credentials, socialUnlink, NoAvatarStorage)
     private val signIn: SignInUseCase = service
     private val manage: ManageMemberUseCase = service
     private val linker: LinkAnonymousHistoryUseCase = service

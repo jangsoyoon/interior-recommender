@@ -42,6 +42,8 @@ class GlobalExceptionHandler {
         is RoomAnalysisException.NotFound -> problem(ErrorCode.ANALYSIS_NOT_FOUND, e.message)
         is RoomAnalysisException.InvalidPhoto -> problem(ErrorCode.INVALID_PHOTO, e.message)
         is RoomAnalysisException.PhotoNotFound -> problem(ErrorCode.ANALYSIS_PHOTO_NOT_FOUND, e.message)
+        is RoomAnalysisException.SpaceNotFound -> problem(ErrorCode.MY_SPACE_NOT_FOUND, e.message)
+        is RoomAnalysisException.SpaceTaken -> problem(ErrorCode.MY_SPACE_TAKEN, e.message)
     }
 
     @ExceptionHandler(MemberException::class)
@@ -91,6 +93,12 @@ class GlobalExceptionHandler {
         is OrderException.EmptyOrder -> problem(ErrorCode.EMPTY_ORDER, e.message)
         is OrderException.OrderNotFound -> problem(ErrorCode.ORDER_NOT_FOUND, e.message)
         is OrderException.NotCancellable -> problem(ErrorCode.ORDER_NOT_CANCELLABLE, e.message)
+        is OrderException.NothingToPay -> problem(ErrorCode.NOTHING_TO_PAY, e.message)
+        is OrderException.AmountMismatch -> problem(ErrorCode.PAYMENT_AMOUNT_MISMATCH, e.message)
+        is OrderException.NotAwaitingPayment -> problem(ErrorCode.ORDER_NOT_AWAITING_PAYMENT, e.message)
+        // 토스가 준 문구(사용자용)를 그대로 보여 주고, 토스 에러 코드도 함께 준다
+        is OrderException.PaymentRejected -> problem(ErrorCode.PAYMENT_REJECTED, e.message).apply { setProperty("paymentCode", e.code) }
+        is OrderException.PaymentUnavailable -> problem(ErrorCode.PAYMENT_UNAVAILABLE, e.message)
     }
 
     @ExceptionHandler(ReviewException::class)
@@ -111,6 +119,7 @@ class GlobalExceptionHandler {
         is BoardException.NotOwner -> problem(ErrorCode.BOARD_NOT_OWNER, e.message)
         is BoardException.ProductNotFound -> problem(ErrorCode.BOARD_PRODUCT_NOT_FOUND, e.message)
         is BoardException.PhotoNotFound -> problem(ErrorCode.BOARD_PHOTO_NOT_FOUND, e.message)
+        is BoardException.MemberNotFound -> problem(ErrorCode.BOARD_NOT_FOUND, e.message)
         is BoardException.PhotoNotAllowed -> problem(ErrorCode.BOARD_PHOTO_NOT_ALLOWED, e.message)
         is BoardException.PhotoNotAnalyzed -> problem(ErrorCode.BOARD_PHOTO_NOT_ANALYZED, e.message)
         is BoardException.PieceNotFound -> problem(ErrorCode.BOARD_PIECE_NOT_FOUND, e.message)

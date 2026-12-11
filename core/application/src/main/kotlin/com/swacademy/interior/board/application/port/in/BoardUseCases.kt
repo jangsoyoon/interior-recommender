@@ -3,6 +3,7 @@ package com.swacademy.interior.board.application.port.`in`
 import com.swacademy.interior.analysis.application.port.`in`.PhotoUpload
 import com.swacademy.interior.analysis.application.port.out.StoredPhoto
 import com.swacademy.interior.analysis.domain.RoomAnalysis
+import com.swacademy.interior.board.domain.BoardPhotoKind
 import com.swacademy.interior.board.domain.PhotoCredit
 import com.swacademy.interior.analysis.domain.RoomFurniture
 import com.swacademy.interior.board.domain.Board
@@ -59,6 +60,36 @@ interface InspirationPhotoUseCase {
     /** @return 실제로 뺐으면 true */
     fun remove(memberId: String, boardId: String, analysisId: String): Boolean
 
+    /**
+     * 내가 올린 사진이 실제 집 사진인지 스타일 사진인지 고친다 (저장해 온 사진·외부 사진은 안 된다).
+     * @return 바뀌었으면 true
+     */
+    fun markPhoto(memberId: String, boardId: String, analysisId: String, kind: BoardPhotoKind): Boolean
+
+    /**
+     * 내가 올린 사진을 집 구경에 올리거나 내린다 (공개 단위는 사진 한 장). 저장해 온 남의 사진은 안 된다.
+     * @return 바뀌었으면 true
+     */
+    fun sharePhoto(memberId: String, boardId: String, analysisId: String, shared: Boolean): Boolean
+
+    /**
+     * 남의(또는 내) 공개 보드 사진을 내 추구미 보드에 저장한다 (핀터레스트의 "저장").
+     * @return 새로 저장했으면 true, 이미 있으면 false
+     */
+    fun save(memberId: String, targetBoardId: String, sourceBoardId: String, analysisId: String): Boolean
+
+    /**
+     * 저장 해제: 내 보드들에 저장해 둔 그 사진을 모두 뺀다 (피드의 "저장됨"을 다시 누르면).
+     * 내가 직접 올린 사진은 건드리지 않는다. @return 뺀 보드 수 (0이면 저장해 둔 적이 없음)
+     */
+    fun unsave(memberId: String, analysisId: String): Int
+
+    /**
+     * 보드 사진에서 + 로 찍히지 않은 품목(이불·조명 등)을 더 찾아 달라고 한다. 사진을 볼 수 있는 사람만.
+     * @return 이미 사진에 있으면 그 가구 순서, 찾기 시작했으면 null (화면은 분석을 다시 읽어 늘어난 가구를 확인한다)
+     */
+    fun findInPhoto(boardId: String, analysisId: String, category: String, viewerId: String?): Int?
+
     /** 보드를 볼 수 있는 사람에게만, 그 보드에 붙은 사진만 내준다 */
     fun photo(boardId: String, analysisId: String, viewerId: String?): StoredPhoto
 
@@ -81,6 +112,10 @@ class AddInspirationPhotoCommand(
     val photo: PhotoUpload,
     /** 외부 사진이면 출처 (시드 보드의 Unsplash 사진). 화면은 원본 주소로 보여 준다 */
     val credit: PhotoCredit? = null,
+    /** 실제 집 사진인지 스타일 사진인지 (올릴 때 고른다) */
+    val kind: BoardPhotoKind = BoardPhotoKind.STYLE,
+    /** 집 구경에도 올릴지 (기본은 나만 보는 아카이브) */
+    val shared: Boolean = false,
 )
 
 /** 보드 보기. 비공개 보드는 주인만 */

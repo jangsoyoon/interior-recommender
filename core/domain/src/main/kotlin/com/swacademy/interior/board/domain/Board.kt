@@ -18,6 +18,21 @@ import java.util.UUID
 /** 보드 종류: 우리 집(공간마다 저장한 짝꿍) / 추구미(따라 하고 싶은 집 사진) */
 enum class BoardKind { HOME, INSPIRATION }
 
+/**
+ * 보드에 올린 사진이 무엇인지: 실제 집 사진(MY_HOME, 올린 사람이 사는 공간) / 따라 하고 싶은 스타일 사진(STYLE).
+ * 보드에 올리는 사진은 대부분 자기 집을 찍은 것이라, 올릴 때 고르게 하고 집 구경에서 "실제 집"으로 보여 준다.
+ * 실제 집 사진은 올린 사람이 "내 공간"에도 저장할 수 있다
+ */
+enum class BoardPhotoKind(val label: String) {
+    MY_HOME("실제 집"),
+    STYLE("스타일");
+
+    companion object {
+        /** "my_home", "MY_HOME" 등. 비었거나 모르는 값이면 STYLE (예전 사진도 STYLE) */
+        fun of(value: String?): BoardPhotoKind = entries.firstOrNull { it.name.equals(value?.trim(), ignoreCase = true) } ?: STYLE
+    }
+}
+
 /** 공개 여부. 내 방 사진·취향은 사적인 정보라 기본은 비공개, 사용자가 직접 켠다 */
 enum class Visibility { PRIVATE, PUBLIC }
 
@@ -84,13 +99,80 @@ class Board private constructor(
      * 추구미 사진을 붙인다. 같은 분석은 한 번만.
      * @param credit 외부 사진(Unsplash 등)이면 원본 주소·작가. 화면은 서버 파일 대신 원본 주소로 보여 주고 작가를 밝힌다
      */
-    fun addPhoto(analysisId: String, at: Instant = Instant.now(), credit: PhotoCredit? = null): Boolean {
+    fun addPhoto(
+        analysisId: String,
+        at: Instant = Instant.now(),
+        credit: PhotoCredit? = null,
+        kind: BoardPhotoKind = BoardPhotoKind.STYLE,
+        shared: Boolean = false,
+    ): Boolean {
         require(analysisId.isNotBlank()) { "분석 번호가 비어 있습니다" }
         checkPhotoSlot()
         if (hasPhoto(analysisId)) return false
-        photos += BoardPhoto(analysisId, at, credit?.sourceUrl, credit?.authorName, credit?.authorUrl, credit?.pageUrl)
+        // 외부 사진(Unsplash 등)은 올린 사람의 집이 아니다
+        val photoKind = if (credit != null) BoardPhotoKind.STYLE else kind
+        photos += BoardPhoto(analysisId, at, credit?.sourceUrl, credit?.authorName, credit?.authorUrl, credit?.pageUrl, kind = photoKind).also {
+            if (shared) it.share(true, at)
+        }
         return true
     }
+
+    /**
+     * 집 구경에 올리거나 내린다 (공개 단위는 보드가 아니라 사진 한 장). 직접 올린 사진만 (저장해 온 남의 사진은 안 된다).
+     * @return 바뀌었으면 true
+     */
+    fun sharePhoto(analysisId: String, shared: Boolean, at: Instant = Instant.now()): Boolean {
+        val photo = photoOf(analysisId) ?: return false
+        require(!photo.isSaved()) { "저장해 온 사진은 집 구경에 올릴 수 없습니다" }
+        if (photo.shared == shared) return false
+        photo.share(shared, at)
+        return true
+    }
+
+    /** 집 구경에 올린 사진 (직접 올린 것만) */
+    fun sharedPhotos(): List<BoardPhoto> = photos.filter { !it.isSaved() && it.shared }
+
+    /**
+     * 이 보드의 사진을 볼 수 있는지: 주인은 늘, 남은 집 구경에 올린 사진만.
+     * (예전 공개 보드 규칙도 남겨 둔다: 공개 보드면 그 보드 사진을 볼 수 있다)
+     */
+    fun canSeePhoto(analysisId: String, viewerId: String?): Boolean {
+        val photo = photoOf(analysisId) ?: return false
+        return isVisibleTo(viewerId) || (!photo.isSaved() && photo.shared)
+    }
+
+    /**
+     * 직접 올린 사진이 실제 집 사진인지 스타일 사진인지 고친다. 저장해 온 사진·외부 사진은 바꿀 수 없다.
+     * @return 바뀌었으면 true
+     */
+    fun markPhoto(analysisId: String, kind: BoardPhotoKind): Boolean {
+        val photo = photoOf(analysisId) ?: return false
+        require(!photo.isSaved()) { "저장해 온 사진은 바꿀 수 없습니다" }
+        require(kind == BoardPhotoKind.STYLE || photo.credit() == null) { "외부 사진은 실제 집 사진으로 바꿀 수 없습니다" }
+        if (photo.kind == kind) return false
+        photo.markAs(kind)
+        return true
+    }
+
+    /**
+     * 남의 공개 보드 사진을 내 보드에 저장한다 (핀터레스트의 "저장"). 사진 파일·분석은 원래 것을 함께 쓰고, 어디서 왔는지 남긴다.
+     * 추구미 보드에만, 같은 사진은 한 번만
+     */
+    fun savePhoto(from: Board, analysisId: String, at: Instant = Instant.now()): Boolean {
+        require(kind == BoardKind.INSPIRATION) { "사진은 추구미 보드에만 저장할 수 있습니다" }
+        val origin = from.photos.firstOrNull { it.analysisId == analysisId } ?: throw IllegalArgumentException("그 보드에 없는 사진입니다")
+        require(from.id != id) { "같은 보드에는 저장할 수 없습니다" }
+        checkPhotoSlot()
+        if (hasPhoto(analysisId)) return false
+        // 저장해 온 사진도 원래 무엇이었는지(누군가의 실제 집인지) 그대로 둔다
+        photos += BoardPhoto(analysisId, at, origin.sourceUrl, origin.authorName, origin.authorUrl, origin.pageUrl, origin.originBoardId(from.id), origin.kind)
+        return true
+    }
+
+    /** 이 보드에서 처음 올린 사진만 (다른 보드에서 저장해 온 것 빼고) */
+    fun ownPhotos(): List<BoardPhoto> = photos.filter { !it.isSaved() }
+
+    fun photoOf(analysisId: String): BoardPhoto? = photos.firstOrNull { it.analysisId == analysisId }
 
     /** @return 실제로 뺐으면 true */
     fun removePhoto(analysisId: String): Boolean = photos.removeIf { it.analysisId == analysisId }
@@ -178,9 +260,49 @@ class BoardPhoto(
 
     @Column(name = "page_url")
     val pageUrl: String? = null,
+
+    /** 다른 보드에서 저장해 온 사진이면 처음 올린 보드 (저장한 사진을 빼도 원래 사진·분석은 지우지 않는다) */
+    @Column(name = "saved_from_board_id")
+    val savedFromBoardId: String? = null,
+
+    kind: BoardPhotoKind = BoardPhotoKind.STYLE,
 ) {
-    fun credit(): PhotoCredit? =
-        if (sourceUrl != null && authorName != null && authorUrl != null && pageUrl != null) PhotoCredit(sourceUrl, authorName, authorUrl, pageUrl) else null
+    /** 실제 집 사진인지 스타일 사진인지 (Board.markPhoto 로만 바뀐다) */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "photo_kind", nullable = false)
+    var kind: BoardPhotoKind = kind
+        protected set
+
+    internal fun markAs(kind: BoardPhotoKind) {
+        this.kind = kind
+    }
+
+    /** 집 구경에 올렸는지 (Board.sharePhoto 로만 바뀐다). 올린 시각은 피드 최근순에 쓴다 */
+    @Column(name = "shared", nullable = false)
+    var shared: Boolean = false
+        protected set
+
+    @Column(name = "shared_at")
+    var sharedAt: Instant? = null
+        protected set
+
+    internal fun share(on: Boolean, at: Instant) {
+        shared = on
+        sharedAt = if (on) at else null
+    }
+
+    fun isSaved(): Boolean = savedFromBoardId != null
+
+    /** 저장의 저장도 처음 올린 보드를 가리키게 */
+    fun originBoardId(currentBoardId: String): String = savedFromBoardId ?: currentBoardId
+
+    fun credit(): PhotoCredit? {
+        val source = sourceUrl ?: return null
+        val name = authorName ?: return null
+        val author = authorUrl ?: return null
+        val page = pageUrl ?: return null
+        return PhotoCredit(source, name, author, page)
+    }
 
     override fun equals(other: Any?): Boolean = other is BoardPhoto && other.analysisId == analysisId
     override fun hashCode(): Int = analysisId.hashCode()
@@ -222,6 +344,8 @@ sealed class BoardException(message: String) : RuntimeException(message) {
 
     /** 이 보드에 없는 사진 (다른 보드의 사진 번호로 파일을 꺼내 보지 못하게) */
     class PhotoNotFound(val analysisId: String) : BoardException("사진을 찾을 수 없습니다")
+
+    class MemberNotFound(val memberId: String) : BoardException("회원을 찾을 수 없습니다")
 
     /** 사진 분석이 아직 안 끝났거나 실패해서 사진 속 가구를 모른다 */
     class PhotoNotAnalyzed(val analysisId: String) : BoardException("사진 분석이 아직 끝나지 않았습니다")

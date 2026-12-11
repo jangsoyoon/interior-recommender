@@ -1,6 +1,7 @@
 package com.swacademy.interior.board.application.service
 
 import com.swacademy.interior.analysis.application.port.`in`.DiscardRoomAnalysisUseCase
+import com.swacademy.interior.analysis.application.port.`in`.FindInPhotoUseCase
 import com.swacademy.interior.analysis.application.port.`in`.GetRoomAnalysisUseCase
 import com.swacademy.interior.analysis.application.port.`in`.RequestRoomAnalysisCommand
 import com.swacademy.interior.analysis.application.port.`in`.RequestRoomAnalysisUseCase
@@ -13,6 +14,8 @@ import com.swacademy.interior.board.application.port.`in`.InspirationPhotoUseCas
 import com.swacademy.interior.board.application.port.`in`.PhotoPiece
 import com.swacademy.interior.board.application.port.out.BoardRepository
 import com.swacademy.interior.board.domain.BoardException
+import com.swacademy.interior.board.domain.BoardKind
+import com.swacademy.interior.board.domain.BoardPhotoKind
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 
@@ -27,6 +30,7 @@ class InspirationPhotoService(
     private val getAnalysis: GetRoomAnalysisUseCase,
     private val discardAnalysis: DiscardRoomAnalysisUseCase,
     private val photoStorage: PhotoStoragePort,
+    private val findInPhoto: FindInPhotoUseCase,
 ) : InspirationPhotoUseCase {
 
     override fun add(command: AddInspirationPhotoCommand): RoomAnalysis {
@@ -35,16 +39,45 @@ class InspirationPhotoService(
 
         // 추구미 사진 한 장 = 그 사진을 공간 사진으로 보는 분석 하나 (가구 위치까지 나와서 "+ 비슷한 상품"에 쓴다)
         val analysis = requestAnalysis.request(RequestRoomAnalysisCommand(roomPhoto = command.photo))
-        board.addPhoto(analysis.id, credit = command.credit)
+        board.addPhoto(analysis.id, credit = command.credit, kind = command.kind, shared = command.shared)
         return analysis
     }
 
-    /** 보드에서 빼면 사진 파일과 분석 기록까지 지운다 (내 방·취향 사진이 서버에 남지 않게) */
+    /**
+     * 보드에서 빼면 사진 파일과 분석 기록까지 지운다 (내 방·취향 사진이 서버에 남지 않게).
+     * 다만 다른 보드에도 붙어 있는 사진(저장해 온 사진, 남이 저장해 간 공개 사진)과
+     * 내 공간에 저장해 둔 사진은 지우지 않는다 (내 공간 쪽은 DiscardRoomAnalysisUseCase 가 지킨다)
+     */
     override fun remove(memberId: String, boardId: String, analysisId: String): Boolean {
         val removed = boards.ownBoard(memberId, boardId).removePhoto(analysisId)
-        if (removed) discardAnalysis.discard(analysisId)
+        if (removed && !boards.existsByPhotosAnalysisId(analysisId)) discardAnalysis.discard(analysisId)
         return removed
     }
+
+    override fun markPhoto(memberId: String, boardId: String, analysisId: String, kind: BoardPhotoKind): Boolean {
+        val board = boards.ownBoard(memberId, boardId)
+        if (!board.hasPhoto(analysisId)) throw BoardException.PhotoNotFound(analysisId)
+        return board.markPhoto(analysisId, kind)
+    }
+
+    override fun sharePhoto(memberId: String, boardId: String, analysisId: String, shared: Boolean): Boolean {
+        val board = boards.ownBoard(memberId, boardId)
+        if (!board.hasPhoto(analysisId)) throw BoardException.PhotoNotFound(analysisId)
+        return board.sharePhoto(analysisId, shared)
+    }
+
+    override fun save(memberId: String, targetBoardId: String, sourceBoardId: String, analysisId: String): Boolean {
+        val target = boards.ownBoard(memberId, targetBoardId)
+        if (target.kind != BoardKind.INSPIRATION) throw BoardException.PhotoNotAllowed(targetBoardId)
+        // 남의 사진은 집 구경에 올린 것만 저장해 올 수 있다
+        val source = boards.boardWithSeeablePhoto(sourceBoardId, analysisId, memberId)
+        return target.savePhoto(source, analysisId)
+    }
+
+    override fun unsave(memberId: String, analysisId: String): Int =
+        boards.findByOwnerIdOrderByCreatedAtDesc(memberId)
+            .filter { b -> b.photoOf(analysisId)?.isSaved() == true }
+            .count { it.removePhoto(analysisId) }
 
     @Transactional(readOnly = true)
     override fun photo(boardId: String, analysisId: String, viewerId: String?): StoredPhoto {
@@ -61,9 +94,14 @@ class InspirationPhotoService(
     }
 
     /** 보드를 볼 수 있고 그 보드에 붙은 사진의 분석. 아니면 없는 것처럼 */
+    override fun findInPhoto(boardId: String, analysisId: String, category: String, viewerId: String?): Int? {
+        visiblePhoto(boardId, analysisId, viewerId)
+        return findInPhoto.find(analysisId, category)
+    }
+
+    /** 주인이거나 집 구경에 올린 사진이면 볼 수 있다. 아니면 없는 것처럼 */
     private fun visiblePhoto(boardId: String, analysisId: String, viewerId: String?): RoomAnalysis {
-        val board = boards.visibleBoard(boardId, viewerId)
-        if (!board.hasPhoto(analysisId)) throw BoardException.PhotoNotFound(analysisId)
+        boards.boardWithSeeablePhoto(boardId, analysisId, viewerId)
         return try {
             getAnalysis.get(analysisId)
         } catch (e: RoomAnalysisException.NotFound) {

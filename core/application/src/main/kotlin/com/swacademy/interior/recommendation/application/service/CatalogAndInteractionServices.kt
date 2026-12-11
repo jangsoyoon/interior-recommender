@@ -1,6 +1,7 @@
 package com.swacademy.interior.recommendation.application.service
 
 import com.swacademy.interior.recommendation.application.port.`in`.BrowseCatalogUseCase
+import com.swacademy.interior.recommendation.application.port.`in`.CountProductsUseCase
 import com.swacademy.interior.recommendation.application.port.`in`.ExportDayQuery
 import com.swacademy.interior.recommendation.application.port.`in`.ExportInteractionsUseCase
 import com.swacademy.interior.recommendation.application.port.`in`.RecordInteractionsUseCase
@@ -28,7 +29,7 @@ class CatalogQueryService(
     memberLikes: MemberLikesPort = MemberLikesPort { _, _ -> emptyList() },
     personalTaste: PersonalTastePort? = null,
     reviewerAccounts: ReviewerAccountRepository? = null,
-) : BrowseCatalogUseCase {
+) : BrowseCatalogUseCase, CountProductsUseCase {
 
     private val memberTaste = personalTaste?.let { MemberTaste(memberLikes, it, reviewerAccounts) }
 
@@ -68,6 +69,15 @@ class CatalogQueryService(
         val shown = ranked.map { it.id }.toSet()
         return page + fromStore(query.limit * 2, RECOMMEND_POOL, CatalogSort.POPULAR).filter { it.id !in shown }.take(query.limit - page.size)
     }
+
+    override fun count(query: SearchProductsQuery): Long =
+        productRepository.countByKeyword(
+            keyword = query.keyword?.trim()?.takeIf { it.isNotEmpty() },
+            categories = query.categories,
+            price = query.price,
+            brand = query.brand?.trim()?.takeIf { it.isNotEmpty() },
+            tag = query.tag?.trim()?.takeIf { it.isNotEmpty() },
+        )
 
     override fun anchorCategories(): List<Category> = complementCategoryRepository.anchorCategories()
 

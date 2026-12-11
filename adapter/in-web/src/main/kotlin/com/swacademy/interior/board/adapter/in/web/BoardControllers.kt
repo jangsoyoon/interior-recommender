@@ -13,6 +13,7 @@ import com.swacademy.interior.board.application.port.`in`.PinCommand
 import com.swacademy.interior.board.application.port.`in`.PinProductUseCase
 import com.swacademy.interior.board.application.port.`in`.ViewBoardUseCase
 import com.swacademy.interior.board.domain.BoardKind
+import com.swacademy.interior.board.domain.BoardPhotoKind
 import com.swacademy.interior.board.domain.Visibility
 import com.swacademy.interior.member.adapter.`in`.web.MemberPrincipal
 import com.swacademy.interior.member.application.port.`in`.FollowUseCase
@@ -22,6 +23,9 @@ import com.swacademy.interior.recommendation.adapter.`in`.web.RecommendationResp
 import com.swacademy.interior.recommendation.adapter.`in`.web.toResponse as toItemResponse
 import com.swacademy.interior.recommendation.application.port.`in`.FindSimilarCommand
 import com.swacademy.interior.recommendation.application.port.`in`.FindSimilarProductsUseCase
+import com.swacademy.interior.recommendation.application.port.`in`.FindSimilarInRoomCommand
+import com.swacademy.interior.recommendation.application.port.`in`.FindSimilarInRoomUseCase
+import com.swacademy.interior.recommendation.domain.Audience
 import com.swacademy.interior.recommendation.domain.Category
 import com.swacademy.interior.recommendation.domain.RoomPiece
 import com.swacademy.interior.recommendation.adapter.`in`.web.toSummary
@@ -112,12 +116,29 @@ class MyBoardController(
         @AuthenticationPrincipal me: MemberPrincipal,
         @PathVariable boardId: String,
         @RequestPart("photo") photo: MultipartFile,
+        /** my_home(실제 집 사진) / style(스타일 사진, 기본) */
+        @RequestParam("kind", required = false) kind: String?,
+        /** true 면 집 구경에도 올린다 (기본은 나만 보는 아카이브) */
+        @RequestParam("shared", defaultValue = "false") shared: Boolean,
     ): ResponseEntity<RoomAnalysisResponse> {
         val upload = PhotoUpload(photo.originalFilename, photo.contentType, photo.bytes)
-        val analysis = photos.add(AddInspirationPhotoCommand(me.memberId, boardId, upload))
+        val analysis = photos.add(AddInspirationPhotoCommand(me.memberId, boardId, upload, kind = BoardPhotoKind.of(kind), shared = shared))
         return ResponseEntity.accepted()
             .location(URI.create("/api/v1/room-analyses/${analysis.id}"))
             .body(analysis.toAnalysisResponse())
+    }
+
+    /** 내가 올린 사진 고치기: 실제 집 사진인지 스타일 사진인지(kind), 집 구경에 올릴지(shared). 보낸 것만 바꾼다 */
+    @PatchMapping("/{boardId}/photos/{analysisId}")
+    fun markPhoto(
+        @AuthenticationPrincipal me: MemberPrincipal,
+        @PathVariable boardId: String,
+        @PathVariable analysisId: String,
+        @RequestBody body: MarkPhotoRequest,
+    ): PinResponse {
+        val kindChanged = body.kind?.let { photos.markPhoto(me.memberId, boardId, analysisId, BoardPhotoKind.of(it)) } ?: false
+        val sharedChanged = body.shared?.let { photos.sharePhoto(me.memberId, boardId, analysisId, it) } ?: false
+        return PinResponse(kindChanged || sharedChanged)
     }
 
     @DeleteMapping("/{boardId}/photos/{analysisId}")
@@ -135,6 +156,7 @@ class BoardController(
     private val view: ViewBoardUseCase,
     private val photos: InspirationPhotoUseCase,
     private val findSimilar: FindSimilarProductsUseCase,
+    private val findSimilarInRoom: FindSimilarInRoomUseCase,
     private val members: MemberDirectoryUseCase,
     private val follows: FollowUseCase,
 ) {
@@ -149,16 +171,19 @@ class BoardController(
         @PathVariable analysisId: String,
         @PathVariable index: Int,
         @RequestParam(defaultValue = "8") limit: Int,
+        /** 내 공간 사진의 분석 (사진 ↔ 내 공간 비교의 [찾아보기]). 주면 그 공간 가구와 어울리는 상품을 앞세운다 */
+        @RequestParam(required = false) inRoom: String?,
+        /** 그 공간을 쓰는 사람: adult / kids / baby */
+        @RequestParam(required = false) roomFor: String?,
     ): SimilarProductsResponse {
         val piece = photos.piece(boardId, analysisId, index, viewer?.memberId)
         val f = piece.furniture
-        val result = findSimilar.findSimilar(
-            FindSimilarCommand(
-                piece = RoomPiece(Category(f.category), f.colors, f.finishes, f.materials),
-                pieceImage = piece.image,
-                limit = limit,
-            )
-        )
+        val roomPiece = RoomPiece(Category(f.category), f.colors, f.finishes, f.materials)
+        val result = if (inRoom != null) {
+            findSimilarInRoom.find(FindSimilarInRoomCommand(roomPiece, piece.image, inRoom, Audience.of(roomFor), limit))
+        } else {
+            findSimilar.findSimilar(FindSimilarCommand(piece = roomPiece, pieceImage = piece.image, limit = limit))
+        }
         return SimilarProductsResponse(
             recommendationId = result.recommendationId,
             modelVersion = result.modelVersion,
@@ -167,6 +192,18 @@ class BoardController(
             items = result.items.map { it.toItemResponse() },
         )
     }
+
+    /**
+     * 사진에서 품목 하나를 더 찾아 달라 (+ 로 안 찍힌 이불·조명 등). 이미 있으면 그 가구 순서(index)를 바로,
+     * 아니면 null 을 주고 워커가 찾는다 (찾으면 분석의 furniture 가 하나 늘어난다. 화면은 분석을 다시 읽는다)
+     */
+    @PostMapping("/{boardId}/photos/{analysisId}/find")
+    fun findInPhoto(
+        @AuthenticationPrincipal viewer: MemberPrincipal?,
+        @PathVariable boardId: String,
+        @PathVariable analysisId: String,
+        @Valid @RequestBody body: FindInPhotoRequest,
+    ): FindInPhotoResponse = FindInPhotoResponse(photos.findInPhoto(boardId, analysisId, body.category, viewer?.memberId))
 
     @GetMapping("/{boardId}")
     fun board(@AuthenticationPrincipal viewer: MemberPrincipal?, @PathVariable boardId: String): BoardResponse {
@@ -259,7 +296,15 @@ data class BoardPhotoResponse(
     val addedAt: Instant,
     /** 외부 사진의 출처 (예: Unsplash 작가). 직접 올린 사진이면 null */
     val credit: PhotoCreditResponse? = null,
+    /** MY_HOME(실제 집 사진) / STYLE */
+    val photoKind: BoardPhotoKind = BoardPhotoKind.STYLE,
+    /** 다른 보드에서 저장해 온 사진이면 true (사진 종류를 바꿀 수 없다) */
+    val saved: Boolean = false,
+    /** 집 구경에 올렸으면 true */
+    val shared: Boolean = false,
 )
+
+data class MarkPhotoRequest(val kind: String? = null, val shared: Boolean? = null)
 
 data class PhotoCreditResponse(val authorName: String, val authorUrl: String, val pageUrl: String)
 
@@ -289,6 +334,9 @@ fun BoardView.toResponse(owner: BoardOwnerResponse? = null) = BoardResponse(
             credit?.sourceUrl ?: photoUrl(board.id, p.analysisId),
             p.addedAt,
             credit?.let { PhotoCreditResponse(it.authorName, it.authorUrl, it.pageUrl) },
+            p.kind,
+            p.isSaved(),
+            p.shared,
         )
     },
     owner = owner,
@@ -308,3 +356,8 @@ fun BoardSummary.toResponse() = BoardSummaryResponse(
         ?: cover?.imageUrl,
     createdAt = board.createdAt,
 )
+
+data class FindInPhotoRequest(@field:NotBlank @field:Size(max = 40) val category: String)
+
+/** index: 이미 사진에 있어 바로 쓸 수 있는 가구 순서. null 이면 찾는 중 */
+data class FindInPhotoResponse(val index: Int?)

@@ -62,6 +62,11 @@ class Member private constructor(
     var withdrawnAt: Instant? = null
         protected set
 
+    /** 프로필 사진이 저장된 경로 (저장소가 정한 값). 없으면 화면이 기본 아이콘(버섯집)을 그린다 */
+    @Column(name = "avatar_path", length = 500)
+    var avatarPath: String? = null
+        protected set
+
     fun isActive(): Boolean = status == MemberStatus.ACTIVE
 
     /** 행동 기록에 남기는 가명 키. 회원 번호와 1:1이지만 이메일·닉네임은 담지 않는다 */
@@ -77,6 +82,25 @@ class Member private constructor(
         status = MemberStatus.WITHDRAWN
         withdrawnAt = at
         nickname = WITHDRAWN_NICKNAME
+        avatarPath = null
+    }
+
+    fun hasAvatar(): Boolean = avatarPath != null
+
+    /** 프로필 사진을 바꾼다. @return 바꾸기 전 경로 (저장소에서 지우라고) */
+    fun changeAvatar(path: String): String? {
+        check(isActive()) { "탈퇴한 회원은 프로필 사진을 바꿀 수 없습니다" }
+        require(path.isNotBlank()) { "프로필 사진 경로가 비어 있습니다" }
+        val before = avatarPath
+        avatarPath = path
+        return before
+    }
+
+    /** 기본 아이콘으로 되돌린다. @return 지운 경로 (없었으면 null) */
+    fun resetAvatar(): String? {
+        val before = avatarPath
+        avatarPath = null
+        return before
     }
 
     override fun equals(other: Any?): Boolean = other is Member && other.id == id

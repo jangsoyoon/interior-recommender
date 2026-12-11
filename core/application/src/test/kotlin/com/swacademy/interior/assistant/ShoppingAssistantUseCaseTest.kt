@@ -112,6 +112,112 @@ class ShoppingAssistantUseCaseTest {
     }
 
     @Test
+    fun `show_products 로 답하면 요약 한 줄과 상품별 이유, 다음 선택지가 나뉘어 나오고 지어낸 상품은 빠진다`() {
+        val model = ScriptedModel(
+            LlmResponse(listOf(LlmBlock.ToolCall("t1", "search_products", mapOf("category" to "Chairs")))),
+            LlmResponse(
+                listOf(
+                    LlmBlock.ToolCall(
+                        "t2",
+                        "show_products",
+                        mapOf(
+                            "summary" to "가볍고 튼튼한 의자로 골랐어요.",
+                            "picks" to listOf(
+                                mapOf("product_id" to "C2", "reason" to "튼튼한 원목", "pros" to listOf("오래 써요", ""), "rank_why" to "가장 튼튼해요"),
+                                mapOf("product_id" to "NOPE", "reason" to "지어낸 상품"),
+                                mapOf("product_id" to "C1", "reason" to ""),
+                            ),
+                            "next_options" to listOf("더 저렴한 것", "다른 색으로"),
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+        val reply = assistant(model).chat(ask("의자 추천해줘"))
+
+        assertThat(reply.text).isEqualTo("가볍고 튼튼한 의자로 골랐어요.")
+        assertThat(reply.products.map { it.id.value }).containsExactly("C2", "C1")
+        assertThat(reply.notes).containsExactlyEntriesOf(mapOf("C2" to "튼튼한 원목 ¦ +오래 써요 ¦ #가장 튼튼해요"))
+        assertThat(reply.choices).containsExactly("더 저렴한 것", "다른 색으로")
+        assertThat(reply.usedTools).containsExactly("search_products", "show_products")
+    }
+
+    @Test
+    fun `다른 후보를 달라 하면 앞서 보여 준 상품은 빼고 새 상품만 보여 준다`() {
+        val model = ScriptedModel(
+            LlmResponse(listOf(LlmBlock.ToolCall("t1", "search_products", mapOf("category" to "Chairs")))),
+            LlmResponse(
+                listOf(
+                    LlmBlock.ToolCall(
+                        "t2",
+                        "show_products",
+                        mapOf(
+                            "summary" to "방금 본 의자보다 튼튼한 후보예요.",
+                            "picks" to listOf(mapOf("product_id" to "C1", "reason" to "이미 본 것"), mapOf("product_id" to "C2", "reason" to "새 후보")),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val history = listOf(
+            ChatMessage(ChatRole.USER, "의자 추천해줘"),
+            ChatMessage(ChatRole.ASSISTANT, "이런 의자들은 어때요?\n[보여 준 상품: C1]"),
+            ChatMessage(ChatRole.USER, "다른 후보 비교"),
+        )
+
+        val reply = assistant(model).chat(AssistantCommand(history))
+
+        assertThat(reply.products.map { it.id.value }).containsExactly("C2")
+    }
+
+    @Test
+    fun `상품 설명은 explain_product 로 장점·스타일·어울림을 나눠 담아 상품 하나로 보여 준다`() {
+        val model = ScriptedModel(
+            LlmResponse(listOf(LlmBlock.ToolCall("t1", "search_products", mapOf("category" to "Chairs")))),
+            LlmResponse(
+                listOf(
+                    LlmBlock.ToolCall(
+                        "t2",
+                        "explain_product",
+                        mapOf(
+                            "product_id" to "C1",
+                            "pros" to listOf("가벼움", "쌓아 보관"),
+                            "style_tags" to listOf("모던", "화이트"),
+                            "fit" to "밝은 방에 잘 어울려요",
+                            "con" to "등받이가 낮아요",
+                            "next_options" to listOf("어울리는 조합"),
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+        val reply = assistant(model).chat(ask("「의자」 이 상품 어때요? (C1)"))
+
+        assertThat(reply.products.map { it.id.value }).containsExactly("C1")
+        assertThat(reply.notes["C1"]).isEqualTo("밝은 방에 잘 어울려요 ¦ +가벼움 ¦ +쌓아 보관 ¦ -등받이가 낮아요 ¦ @모던 ¦ @화이트")
+        assertThat(reply.choices).containsExactly("어울리는 조합")
+    }
+
+    @Test
+    fun `답을 쓴 뒤 되묻으면 답을 버리지 않고 답 다음에 질문과 선택지를 붙인다`() {
+        val model = ScriptedModel(
+            LlmResponse(
+                listOf(
+                    LlmBlock.Text("조립이 조금 번거롭고 서랍 레일이 가벼운 편이에요."),
+                    LlmBlock.ToolCall("t1", "ask_user", mapOf("question" to "또 궁금한 게 있으면 골라 주세요.", "options" to listOf("어울리는 조합", "다른 후보 비교"))),
+                ),
+            ),
+        )
+
+        val reply = assistant(model).chat(ask("아쉬운 점은?"))
+
+        assertThat(reply.text).isEqualTo("조립이 조금 번거롭고 서랍 레일이 가벼운 편이에요.\n\n또 궁금한 게 있으면 골라 주세요.")
+        assertThat(reply.choices).containsExactly("어울리는 조합", "다른 후보 비교")
+    }
+
+    @Test
     fun `막연한 요청이면 되묻고 선택지를 준다`() {
         val model = ScriptedModel(
             LlmResponse(listOf(LlmBlock.ToolCall("t1", "ask_user", mapOf("question" to "어떤 스타일을 원하세요?", "options" to listOf("모던", "원목 내추럴", "", "상관없어요"))))),

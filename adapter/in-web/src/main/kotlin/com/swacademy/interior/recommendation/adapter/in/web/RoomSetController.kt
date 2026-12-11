@@ -41,6 +41,8 @@ class RoomSetController(
         @RequestParam category: String,
         @RequestParam(defaultValue = "12") limit: Int,
         @RequestParam(defaultValue = "adult") roomFor: String,
+        /** 평가 스크립트용: 상품마다 점수 성분을 같이 준다 (가중치를 바꿔 다시 줄 세워 보려고) */
+        @RequestParam(defaultValue = "false") explain: Boolean,
     ): RoomRecommendationResponse {
         val similar = findSimilarToMoodPiece.find(
             FindSimilarToMoodPieceCommand(analysisId, Category(category), limit, Audience.of(roomFor))
@@ -50,7 +52,7 @@ class RoomSetController(
             modelVersion = similar.modelVersion,
             analysisId = analysisId,
             category = similar.category.name,
-            items = similar.items.map { it.toResponse() },
+            items = similar.items.map { it.toResponse(explain) },
         )
     }
 

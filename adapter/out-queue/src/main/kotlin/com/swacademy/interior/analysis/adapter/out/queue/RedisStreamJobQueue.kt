@@ -22,6 +22,13 @@ class RedisStreamJobQueue(
         log.info("분석 작업 등록: {} (stream {} / {})", analysisId, STREAM_KEY, recordId)
     }
 
+    /** 같은 스트림에 find 필드를 붙여 넣는다 (워커가 find 가 있으면 "그 품목 위치 찾기"로 처리) */
+    override fun enqueueFind(analysisId: String, category: String) {
+        val record = StreamRecords.string(mapOf("analysisId" to analysisId, "find" to category)).withStreamKey(STREAM_KEY)
+        val recordId = redis.opsForStream<String, String>().add(record)
+        log.info("사진 속 품목 찾기 등록: {} {} (stream {} / {})", analysisId, category, STREAM_KEY, recordId)
+    }
+
     companion object {
         const val STREAM_KEY = "room-analysis"
     }

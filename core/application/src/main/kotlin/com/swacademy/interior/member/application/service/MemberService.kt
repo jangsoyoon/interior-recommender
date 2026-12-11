@@ -8,6 +8,7 @@ import com.swacademy.interior.member.application.port.`in`.NicknameCheckUseCase
 import com.swacademy.interior.member.application.port.`in`.SignInCommand
 import com.swacademy.interior.member.application.port.`in`.SignInUseCase
 import com.swacademy.interior.member.application.port.out.AnonymousLinkRepository
+import com.swacademy.interior.member.application.port.out.AvatarStoragePort
 import com.swacademy.interior.member.application.port.out.MemberIdentityRepository
 import com.swacademy.interior.member.application.port.out.MemberRepository
 import com.swacademy.interior.member.application.port.out.PasswordCredentialRepository
@@ -28,6 +29,7 @@ class MemberService(
     private val identities: MemberIdentityRepository,
     private val credentials: PasswordCredentialRepository,
     private val socialUnlink: SocialUnlinkPort,
+    private val avatarStorage: AvatarStoragePort,
 ) : SignInUseCase, ManageMemberUseCase, LinkAnonymousHistoryUseCase, MemberDirectoryUseCase, NicknameCheckUseCase {
 
     private val nicknames = UniqueNickname(members)
@@ -66,9 +68,12 @@ class MemberService(
         return NicknameCheck(valid = true, available = free, reason = if (free) null else "이미 쓰고 있는 닉네임입니다")
     }
 
-    /** 탈퇴: 닉네임을 지우고 로그인 방법(간편 로그인 연결, 이메일·비밀번호)을 모두 지운다. 카카오 쪽 앱 연결도 끊는다 */
+    /** 탈퇴: 닉네임·프로필 사진을 지우고 로그인 방법(간편 로그인 연결, 이메일·비밀번호)을 모두 지운다. 카카오 쪽 앱 연결도 끊는다 */
     override fun withdraw(memberId: String) {
-        activeMember(memberId).withdraw()
+        val member = activeMember(memberId)
+        val avatar = member.avatarPath
+        member.withdraw()
+        avatar?.let(avatarStorage::delete)  // 프로필 사진도 남기지 않는다
         identities.findByMemberId(memberId).forEach {
             identities.delete(it)
             socialUnlink.unlink(it.provider, it.providerSubject)

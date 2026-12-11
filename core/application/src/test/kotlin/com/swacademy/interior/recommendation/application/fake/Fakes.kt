@@ -59,6 +59,15 @@ class FakeProductRepository : ProductRepository {
             )
             .drop(offset)
             .take(limit)
+
+    override fun countByKeyword(
+        keyword: String?,
+        categories: Collection<Category>,
+        price: PriceRange,
+        brand: String?,
+        tag: String?,
+    ): Long =
+        searchByKeyword(keyword, categories, Int.MAX_VALUE, 0, price, CatalogSort.POPULAR, brand, tag).size.toLong()
 }
 
 class FakeComplementCategoryRepository(

@@ -19,7 +19,8 @@ class TrendingProductsService(
 
     override fun trending(query: TrendingQuery): List<TrendingProduct> {
         val from = query.now.minus(query.window)
-        val counted = popularity.mostAdded(from, query.now, query.limit)
+        // 카탈로그에서 빠진 상품이 섞여 있어도 다음 순위로 채우게 넉넉히 받는다 (빈칸을 리뷰 많은 상품으로 메우지 않게)
+        val counted = popularity.mostAdded(from, query.now, query.limit * CURRENT_OVERFETCH)
         // 바로 앞 같은 길이 기간의 순위 (넉넉히 받아서 순위 밖으로 밀려난 상품도 비교한다)
         val previousRank = popularity.mostAdded(from.minus(query.window), from, query.limit * PREVIOUS_OVERFETCH)
             .mapIndexed { i, (id, _) -> id to i + 1 }.toMap()
@@ -45,5 +46,6 @@ class TrendingProductsService(
 
     companion object {
         private const val PREVIOUS_OVERFETCH = 3
+        private const val CURRENT_OVERFETCH = 2
     }
 }

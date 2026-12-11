@@ -50,7 +50,11 @@ data class RecommendationResponse(
         val priceKrw: Int? = null,
         /** true 면 원본 가격이 없어 품목 중앙값으로 정한 예상가 */
         val priceEstimated: Boolean = false,
+        /** 점수 성분별 점수 (평가 스크립트가 explain=true 로 물을 때만). 화면은 쓰지 않는다 */
+        val components: List<ScorePartResponse>? = null,
     )
+
+    data class ScorePartResponse(val kind: String, val points: Double)
 }
 
 // 도메인 → 응답 변환은 매퍼 라이브러리 대신 확장 함수로 명시적으로 쓴다.
@@ -68,6 +72,11 @@ fun Recommendation.toResponse() = RecommendationResponse(
         )
     },
 )
+
+fun RecommendedItem.toResponse(explain: Boolean) = toResponse().let { item ->
+    if (!explain) item
+    else item.copy(components = breakdown.components.map { RecommendationResponse.ScorePartResponse(it.kind.name, it.points) })
+}
 
 fun RecommendedItem.toResponse() = RecommendationResponse.ItemResponse(
     itemId = product.id.value,

@@ -87,6 +87,17 @@ class BookmarkController(
     }
 }
 
+/** 상품을 하트로 담은 사람 수 (로그인 없이): GET /api/v1/products/{itemId}/bookmark-count → { count } */
+@RestController
+class BookmarkCountController(
+    private val bookmarks: BookmarkUseCase,
+) {
+    @GetMapping("/api/v1/products/{itemId}/bookmark-count")
+    fun count(@PathVariable itemId: String): BookmarkCountResponse = BookmarkCountResponse(bookmarks.bookmarkCount(itemId))
+}
+
+data class BookmarkCountResponse(val count: Long)
+
 /**
  * 첫 화면 "지금 많이 담는 상품" (로그인 없이)
  *  GET /api/v1/products/trending?limit=10&days=7 → [{ product, addedBy, change, steps }]

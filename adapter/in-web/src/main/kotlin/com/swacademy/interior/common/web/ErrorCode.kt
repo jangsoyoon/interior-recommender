@@ -21,6 +21,8 @@ enum class ErrorCode(val code: String, val status: HttpStatus, val title: String
     ANALYSIS_NOT_FOUND("ANA-404-001", HttpStatus.NOT_FOUND, "분석을 찾을 수 없습니다"),
     INVALID_PHOTO("ANA-400-001", HttpStatus.BAD_REQUEST, "사진을 처리할 수 없습니다"),
     ANALYSIS_PHOTO_NOT_FOUND("ANA-404-002", HttpStatus.NOT_FOUND, "사진을 찾을 수 없습니다"),
+    MY_SPACE_NOT_FOUND("ANA-404-003", HttpStatus.NOT_FOUND, "내 공간을 찾을 수 없습니다"),
+    MY_SPACE_TAKEN("ANA-409-001", HttpStatus.CONFLICT, "같은 공간이 이미 내 공간에 있습니다"),
 
     MEMBER_NOT_FOUND("MEM-404-001", HttpStatus.NOT_FOUND, "회원을 찾을 수 없습니다"),
     MEMBER_WITHDRAWN("MEM-410-001", HttpStatus.GONE, "탈퇴한 회원입니다"),
@@ -51,13 +53,18 @@ enum class ErrorCode(val code: String, val status: HttpStatus, val title: String
     CONVERSATION_NOT_FOUND("AST-404-001", HttpStatus.NOT_FOUND, "대화를 찾을 수 없어요"),
     EMPTY_ORDER("SHP-400-001", HttpStatus.BAD_REQUEST, "주문할 상품이 없습니다"),
     ORDER_NOT_CANCELLABLE("SHP-409-001", HttpStatus.CONFLICT, "배송이 시작된 주문은 취소할 수 없어요"),
+    NOTHING_TO_PAY("SHP-400-002", HttpStatus.BAD_REQUEST, "결제할 금액이 없어요"),
+    PAYMENT_AMOUNT_MISMATCH("SHP-400-003", HttpStatus.BAD_REQUEST, "결제 금액이 주문 금액과 달라요"),
+    ORDER_NOT_AWAITING_PAYMENT("SHP-409-002", HttpStatus.CONFLICT, "결제를 기다리는 주문이 아닙니다"),
+    PAYMENT_REJECTED("SHP-402-001", HttpStatus.PAYMENT_REQUIRED, "결제가 승인되지 않았어요"),
+    PAYMENT_UNAVAILABLE("SHP-503-001", HttpStatus.SERVICE_UNAVAILABLE, "결제가 아직 준비되지 않았어요"),
     REVIEW_NOT_PURCHASED("SHP-403-001", HttpStatus.FORBIDDEN, "구매한 상품만 리뷰를 쓸 수 있어요"),
 
     BOARD_NOT_FOUND("BRD-404-001", HttpStatus.NOT_FOUND, "보드를 찾을 수 없습니다"),
     BOARD_PRODUCT_NOT_FOUND("BRD-404-002", HttpStatus.NOT_FOUND, "상품을 찾을 수 없습니다"),
     BOARD_NOT_OWNER("BRD-403-001", HttpStatus.FORBIDDEN, "내 보드만 바꿀 수 있습니다"),
     BOARD_PHOTO_NOT_FOUND("BRD-404-003", HttpStatus.NOT_FOUND, "사진을 찾을 수 없습니다"),
-    BOARD_PHOTO_NOT_ALLOWED("BRD-400-001", HttpStatus.BAD_REQUEST, "사진은 추구미 보드에만 올릴 수 있습니다"),
+    BOARD_PHOTO_NOT_ALLOWED("BRD-400-001", HttpStatus.BAD_REQUEST, "사진은 스타일 보드에만 올릴 수 있습니다"),
     BOARD_PHOTO_NOT_ANALYZED("BRD-409-001", HttpStatus.CONFLICT, "사진 분석이 아직 끝나지 않았습니다"),
     BOARD_PIECE_NOT_FOUND("BRD-404-004", HttpStatus.NOT_FOUND, "사진 속 가구를 찾을 수 없습니다"),
 }

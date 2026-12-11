@@ -46,6 +46,9 @@ class BookmarkService(
         return bookmarks.findByMemberIdAndItemIdIn(memberId, itemIds).map { it.itemId }.toSet()
     }
 
+    @Transactional(readOnly = true)
+    override fun bookmarkCount(itemId: String): Long = bookmarks.countByItemId(itemId)
+
     /** 북마크와 장바구니를 저장한 시각 순으로 섞어 (같은 상품은 한 번만) */
     @Transactional(readOnly = true)
     override fun recentlyLiked(memberId: String, limit: Int): List<String> {
