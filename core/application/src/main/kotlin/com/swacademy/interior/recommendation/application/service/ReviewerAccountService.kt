@@ -3,7 +3,9 @@ package com.swacademy.interior.recommendation.application.service
 import com.swacademy.interior.recommendation.application.port.`in`.ExploreReviewerQuery
 import com.swacademy.interior.recommendation.application.port.`in`.ExploreReviewersUseCase
 import com.swacademy.interior.recommendation.application.port.`in`.ReviewerAccountUseCase
+import com.swacademy.interior.recommendation.application.port.`in`.ReviewedProduct
 import com.swacademy.interior.recommendation.application.port.`in`.ReviewerExploration
+import com.swacademy.interior.recommendation.application.port.out.ProductRepository
 import com.swacademy.interior.recommendation.application.port.out.ReviewerAccountRepository
 import com.swacademy.interior.recommendation.application.port.out.ReviewerDirectoryPort
 import com.swacademy.interior.recommendation.domain.RecommendationException
@@ -19,6 +21,7 @@ class ReviewerAccountService(
     private val directory: ReviewerDirectoryPort,
     private val accounts: ReviewerAccountRepository,
     private val explore: ExploreReviewersUseCase,
+    private val products: ProductRepository,
 ) : ReviewerAccountUseCase {
 
     override fun link(memberId: String, reviewer: ReviewerKey) {
@@ -38,6 +41,15 @@ class ReviewerAccountService(
         val account = accounts.findByMemberId(memberId) ?: return null
         if (!exists(account.reviewer)) return null
         return explore.explore(ExploreReviewerQuery(account.reviewer.model, account.reviewer.reviewerId, limit, diversify = true))
+    }
+
+    @Transactional(readOnly = true)
+    override fun reviewsOf(memberId: String): List<ReviewedProduct> {
+        val account = accounts.findByMemberId(memberId) ?: return emptyList()
+        if (!exists(account.reviewer)) return emptyList()
+        val reviews = directory.reviewsOf(account.reviewer.model, account.reviewer.reviewerId)
+        val byId = products.findAllByIds(reviews.map { it.itemId }.toSet()).associateBy { it.id }
+        return reviews.sortedByDescending { it.reviewedAt }.mapNotNull { review -> byId[review.itemId]?.let { ReviewedProduct(it, review) } }
     }
 
     private fun exists(reviewer: ReviewerKey): Boolean =

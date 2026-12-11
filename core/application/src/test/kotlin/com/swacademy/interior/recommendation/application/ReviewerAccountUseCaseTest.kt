@@ -35,7 +35,7 @@ class ReviewerAccountUseCaseTest {
         override fun similarReviewers(model: ReviewerModel, reviewerId: String, limit: Int) = emptyList<Pair<String, Double>>()
     }
     private val useCase: ReviewerAccountUseCase =
-        ReviewerAccountService(directory, accounts, ExploreReviewersService(directory, taste, products))
+        ReviewerAccountService(directory, accounts, ExploreReviewersService(directory, taste, products), products)
 
     private val room = ReviewerKey(ReviewerModel.ROOM, "U1")
 
@@ -81,6 +81,20 @@ class ReviewerAccountUseCaseTest {
 
         assertThatThrownBy { useCase.link("m2", room) }.isInstanceOf(IllegalStateException::class.java)
         assertThatThrownBy { useCase.link("m1", other) }.isInstanceOf(IllegalStateException::class.java)
+    }
+
+    @Test
+    fun `마이페이지 리뷰는 최근 순이고 카탈로그에 없는 상품은 빠지며, 연결이 없으면 빈 목록`() {
+        directory.add(
+            room,
+            Review(ProductId("T1"), 5.0, "old", Instant.ofEpochSecond(10)),
+            Review(ProductId("GONE"), 4.0, "gone", Instant.ofEpochSecond(20)),
+            Review(ProductId("T2"), 3.0, "new", Instant.ofEpochSecond(30)),
+        )
+        useCase.link("m1", room)
+
+        assertThat(useCase.reviewsOf("m1").map { it.review.title }).containsExactly("new", "old")
+        assertThat(useCase.reviewsOf("kakao-member")).isEmpty()
     }
 
     @Test

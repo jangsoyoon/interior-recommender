@@ -15,4 +15,10 @@ interface ReviewerAccountUseCase {
 
     /** 연결된 회원이면 그 리뷰어의 리뷰·추천, 아니면 null */
     fun tasteOf(memberId: String, limit: Int = 24): ReviewerExploration?
+
+    /**
+     * 마이페이지의 구매 기록·내 리뷰: 연결된 리뷰어가 남긴 리뷰를 최근 순으로 (카탈로그에 없는 상품은 뺀다).
+     * 학습 데이터는 "산 상품에 남긴 리뷰"라 시연 회원에게는 이것이 곧 구매 기록이다. 연결이 없으면 빈 목록
+     */
+    fun reviewsOf(memberId: String): List<ReviewedProduct>
 }
