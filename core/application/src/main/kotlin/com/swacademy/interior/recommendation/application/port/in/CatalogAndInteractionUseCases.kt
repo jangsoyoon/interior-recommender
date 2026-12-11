@@ -20,12 +20,22 @@ interface BrowseCatalogUseCase {
 
 data class SearchProductsQuery(
     val keyword: String? = null,
-    val category: Category? = null,
+    /** 이 품목들 중에서 (비우면 모든 품목). 화면의 큰 분류(예: 침구 = 이불·커버·퀼트…)를 한 번에 찾는다 */
+    val categories: Set<Category> = emptySet(),
     val limit: Int = 20,
+    /** 앞에서 건너뛸 개수 (다음 쪽) */
+    val offset: Int = 0,
 ) {
     init {
         require(limit in 1..100) { "limit은 1~100 사이여야 합니다" }
+        require(offset in 0..MAX_OFFSET) { "offset은 0~$MAX_OFFSET 사이여야 합니다" }
+        require(categories.size <= MAX_CATEGORIES) { "품목은 ${MAX_CATEGORIES}개까지 고를 수 있습니다" }
         require(keyword == null || keyword.length <= 100) { "검색어가 너무 깁니다" }
+    }
+
+    companion object {
+        const val MAX_OFFSET = 10_000
+        const val MAX_CATEGORIES = 30
     }
 }
 

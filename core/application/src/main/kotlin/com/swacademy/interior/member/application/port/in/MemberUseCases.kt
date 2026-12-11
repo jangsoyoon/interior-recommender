@@ -44,6 +44,19 @@ interface EmailAccountUseCase {
     fun resetPassword(command: PasswordResetCommand)
 }
 
+/**
+ * 시연 회원을 미리 만들어 둔다. 가입 화면의 이메일 인증만 건너뛸 뿐, 만들어진 회원은 보통 이메일 회원과 같다
+ * (이메일·비밀번호로 로그인, 비밀번호 재설정·닉네임 변경·탈퇴 모두 된다). 실행 모듈의 시드 작업만 부른다
+ */
+interface DemoMemberUseCase {
+    /** 그 이메일로 이미 가입돼 있으면 그 회원을 그대로 돌려준다 (비밀번호는 바꾸지 않는다: 여러 번 돌려도 같다) */
+    fun register(command: DemoMemberCommand): Member
+}
+
+data class DemoMemberCommand(val email: String, val password: String, val nickname: String) {
+    override fun toString(): String = "DemoMemberCommand(email=$email, nickname=$nickname)" // 비밀번호는 로그에 남기지 않는다
+}
+
 data class EmailSignUpCommand(val verificationId: String, val email: String, val password: String, val nickname: String)
 
 data class PasswordResetCommand(val verificationId: String, val email: String, val newPassword: String)

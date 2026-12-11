@@ -19,6 +19,11 @@ class FakeProductRepository : ProductRepository {
 
     fun save(vararg products: Product) = products.forEach { store[it.id] = it }
 
+    /** 카탈로그를 다시 적재해 상품이 빠진 경우 */
+    fun delete(id: String) {
+        store.remove(ProductId(id))
+    }
+
     override fun findById(id: ProductId): Product? = store[id]
 
     override fun findAllByIds(ids: Collection<ProductId>): List<Product> = ids.mapNotNull { store[it] }
@@ -26,11 +31,12 @@ class FakeProductRepository : ProductRepository {
     override fun findRecommendableByCategory(category: Category): List<Product> =
         store.values.filter { it.belongsTo(category) }
 
-    override fun searchByKeyword(keyword: String?, category: Category?, limit: Int): List<Product> =
+    override fun searchByKeyword(keyword: String?, categories: Collection<Category>, limit: Int, offset: Int): List<Product> =
         store.values
-            .filter { category == null || it.belongsTo(category) }
+            .filter { categories.isEmpty() || it.category in categories }
             .filter { keyword == null || it.matchesKeyword(keyword) }
-            .sortedByDescending { it.reviewCount }
+            .sortedWith(compareByDescending<Product> { it.reviewCount }.thenBy { it.id.value })
+            .drop(offset)
             .take(limit)
 }
 

@@ -5,6 +5,7 @@ import com.swacademy.interior.recommendation.application.port.out.ProductReposit
 import com.swacademy.interior.recommendation.domain.Audience
 import com.swacademy.interior.recommendation.domain.Category
 import com.swacademy.interior.recommendation.domain.Color
+import com.swacademy.interior.recommendation.domain.Price
 import com.swacademy.interior.recommendation.domain.PriceTier
 import com.swacademy.interior.recommendation.domain.Product
 import com.swacademy.interior.recommendation.domain.ProductAttributes
@@ -41,19 +42,22 @@ class JdbcProductRepository(
             .list()
 
     /** 조건이 있을 때만 WHERE에 넣는다 (null 파라미터는 PostgreSQL이 타입을 못 정해 에러가 나기 때문) */
-    override fun searchByKeyword(keyword: String?, category: Category?, limit: Int): List<Product> {
+    override fun searchByKeyword(keyword: String?, categories: Collection<Category>, limit: Int, offset: Int): List<Product> {
         val conditions = buildList {
-            if (category != null) add("category = :category")
+            if (categories.isNotEmpty()) add("category in (:categories)")
             if (keyword != null) add("name ilike :pattern")
         }
         val where = if (conditions.isEmpty()) "" else "where " + conditions.joinToString(" and ")
         // 인기도 = Product.popularity() 와 같은 기준 (아마존 평점 수와 리뷰 수 중 큰 값)
         var spec = jdbc.sql(
             "select * from product $where " +
-                "order by recommendable desc, greatest(coalesce(rating_number, 0), review_count) desc limit :limit"
+                // item_id: 인기가 같은 상품의 순서를 고정해야 쪽을 넘겨도 겹치거나 빠지지 않는다
+                "order by recommendable desc, greatest(coalesce(rating_number, 0), review_count) desc, item_id " +
+                "limit :limit offset :offset"
         )
             .param("limit", limit)
-        if (category != null) spec = spec.param("category", category.name)
+            .param("offset", offset)
+        if (categories.isNotEmpty()) spec = spec.param("categories", categories.map { it.name })
         if (keyword != null) spec = spec.param("pattern", "%${escapeLike(keyword)}%")
         return spec.query(PRODUCT_MAPPER).list()
     }
@@ -81,6 +85,7 @@ class JdbcProductRepository(
                 scope = rs.getString("scope"),
                 ratingCount = rs.getInt("rating_number"),  // NULL이면 0
                 audience = Audience.of(rs.getString("audience")),
+                price = rs.getInt("price_krw").takeIf { it > 0 }?.let { Price(it, rs.getBoolean("price_estimated")) },
             )
         }
 

@@ -60,6 +60,13 @@ class EmbeddingStore(
 
     fun rowOf(id: ProductId): Int? = rowById[id]
 
+    private val idByRow: Array<ProductId?> by lazy {
+        arrayOfNulls<ProductId>(rowById.size).also { arr -> rowById.forEach { (id, row) -> arr[row] = id } }
+    }
+
+    /** row 번째 행의 상품 ID (모든 상품을 훑을 때) */
+    fun idAt(row: Int): ProductId = idByRow[row] ?: error("없는 행입니다: $row")
+
     fun dot(a: Int, b: Int): Double {
         var sum = 0.0
         val offA = a * dim
@@ -86,6 +93,9 @@ class EmbeddingStore(
         for (i in 0 until dim) mean[i] /= rows.size.toFloat()
         return mean
     }
+
+    /** row 번째 벡터 복사본 */
+    fun vectorAt(row: Int): FloatArray = vectors.copyOfRange(row * dim, row * dim + dim)
 
     /** 밖에서 온 벡터와 row번째 상품 벡터의 내적 */
     fun dotWith(vector: FloatArray, row: Int): Double {

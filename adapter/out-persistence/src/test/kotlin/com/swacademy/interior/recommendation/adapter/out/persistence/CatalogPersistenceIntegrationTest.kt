@@ -5,6 +5,7 @@ import com.swacademy.interior.recommendation.application.port.out.ProductReposit
 import com.swacademy.interior.recommendation.domain.Category
 import com.swacademy.interior.recommendation.domain.Color
 import com.swacademy.interior.recommendation.domain.PriceTier
+import com.swacademy.interior.recommendation.domain.Price
 import com.swacademy.interior.recommendation.domain.ProductId
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -63,6 +64,13 @@ class CatalogPersistenceIntegrationTest {
     }
 
     @Test
+    fun `판매가와 예상가 여부가 복원되고, 가격이 없으면 null이다`() {
+        assertThat(products.findById(ProductId("T1"))!!.price).isEqualTo(Price(252_000, estimated = false))
+        assertThat(products.findById(ProductId("C1"))!!.price).isEqualTo(Price(232_900, estimated = true))
+        assertThat(products.findById(ProductId("C2"))!!.price).isNull()
+    }
+
+    @Test
     fun `없는 상품은 null이다`() {
         assertThat(products.findById(ProductId("NOPE"))).isNull()
     }
@@ -92,7 +100,7 @@ class CatalogPersistenceIntegrationTest {
     fun `적재를 다시 실행해도 결과가 같다`() {
         seeder.run(DefaultApplicationArguments())
 
-        assertThat(jdbc.queryForObject("select count(*) from product", Int::class.java)).isEqualTo(3)
+        assertThat(jdbc.queryForObject("select count(*) from product", Int::class.java)).isEqualTo(4)
         assertThat(jdbc.queryForObject("select count(*) from complement_category", Int::class.java)).isEqualTo(2)
     }
 
@@ -111,16 +119,25 @@ class CatalogPersistenceIntegrationTest {
         seeder.run(DefaultApplicationArguments())
 
         assertThat(products.findById(ProductId("OLD"))).isNull()
-        assertThat(jdbc.queryForObject("select count(*) from product", Int::class.java)).isEqualTo(3)
+        assertThat(jdbc.queryForObject("select count(*) from product", Int::class.java)).isEqualTo(4)
     }
 
     @Test
     fun `검색어와 카테고리로 찾고 추천 가능한 상품을 먼저 돌려준다`() {
-        val chairs = products.searchByKeyword("chair", Category("Chairs"), 10)
+        val chairs = products.searchByKeyword("chair", listOf(Category("Chairs")), 10)
 
         assertThat(chairs.map { it.id }).containsExactly(ProductId("C1"), ProductId("C2"))
-        assertThat(products.searchByKeyword("oval", null, 10).single().imageUrl).isEqualTo("http://img/t1.jpg")
-        assertThat(products.searchByKeyword("100%_", null, 10)).isEmpty()
+        assertThat(products.searchByKeyword("oval", emptyList(), 10).single().imageUrl).isEqualTo("http://img/t1.jpg")
+        assertThat(products.searchByKeyword("100%_", emptyList(), 10)).isEmpty()
+    }
+
+    @Test
+    fun `같은 폴더의 조달청 상품 파일도 함께 적재한다`() {
+        val sofa = products.findById(ProductId("KR26424631"))!!
+
+        assertThat(sofa.category).isEqualTo(Category("Sofas"))
+        assertThat(sofa.price).isEqualTo(Price(600_000, estimated = false))
+        assertThat(sofa.attributes.brand).isEqualTo("뉴퍼스")
     }
 
     @Test
@@ -133,10 +150,17 @@ class CatalogPersistenceIntegrationTest {
             Files.writeString(
                 dir.resolve("products.csv"),
                 """
-                item_id,name,title,category,scope,image_url,review_count,average_rating,rating_number,recommendable,styles,finishes,color_names,color_bases,materials,price_tier,brand,attributes
-                T1,Oval Table,"Oval Table, Cherry and Black",Tables,dining_furniture,http://img/t1.jpg,12,4.5,120,true,Traditional|Farmhouse,Dark Wood,Walnut|Black,Brown|Black,Wood,PREMIUM,East West,{}
-                C1,Slat Chair,"Slat Chair, Set of 2",Chairs,dining_furniture,,3,4.6,40,true,Traditional,Dark Wood,Black,Black,Wood,MID_RANGE,East West,{}
-                C2,Cheap Chair,Cheap Chair,Chairs,dining_furniture,,1,3.1,5,false,Modern,,White,White,Plastic,,,{}
+                item_id,name,title,category,scope,image_url,review_count,average_rating,rating_number,recommendable,styles,finishes,color_names,color_bases,materials,price_tier,brand,attributes,price_usd,price_krw,price_estimated
+                T1,Oval Table,"Oval Table, Cherry and Black",Tables,dining_furniture,http://img/t1.jpg,12,4.5,120,true,Traditional|Farmhouse,Dark Wood,Walnut|Black,Brown|Black,Wood,PREMIUM,East West,{},179.99,252000,false
+                C1,Slat Chair,"Slat Chair, Set of 2",Chairs,dining_furniture,,3,4.6,40,true,Traditional,Dark Wood,Black,Black,Wood,MID_RANGE,East West,{},,232900,true
+                C2,Cheap Chair,Cheap Chair,Chairs,dining_furniture,,1,3.1,5,false,Modern,,White,White,Plastic,,,{},,,
+                """.trimIndent() + "\n",
+            )
+            Files.writeString(
+                dir.resolve("products_kr.csv"),
+                """
+                item_id,name,title,category,scope,image_url,review_count,average_rating,rating_number,recommendable,audience,styles,finishes,color_names,color_bases,materials,price_tier,brand,attributes,price_usd,price_krw,price_estimated
+                KR26424631,3인용 소파 NF21-SF03 (1800×509×700mm),뉴퍼스 3인용 소파 NF21-SF03 (1800×509×700mm),Sofas,living_room_furniture,https://shop.g2b.go.kr/x.jpg,0,,,false,ADULT,,,,,,MID_RANGE,뉴퍼스,{},,600000,false
                 """.trimIndent() + "\n",
             )
             Files.writeString(

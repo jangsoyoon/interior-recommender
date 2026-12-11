@@ -9,6 +9,8 @@ import com.swacademy.interior.member.application.fake.FakeMemberRepository
 import com.swacademy.interior.member.application.fake.FakeSocialUnlink
 import com.swacademy.interior.member.application.fake.FakeVerificationRepository
 import com.swacademy.interior.member.application.port.`in`.AddEmailCommand
+import com.swacademy.interior.member.application.port.`in`.DemoMemberCommand
+import com.swacademy.interior.member.application.port.`in`.DemoMemberUseCase
 import com.swacademy.interior.member.application.port.`in`.EmailAccountUseCase
 import com.swacademy.interior.member.application.port.`in`.EmailSignUpCommand
 import com.swacademy.interior.member.application.port.`in`.EmailVerificationUseCase
@@ -43,6 +45,7 @@ class EmailAccountUseCaseTest {
     private val verification: EmailVerificationUseCase = emailService
     private val accounts: EmailAccountUseCase = emailService
     private val methods: LoginMethodUseCase = emailService
+    private val demo: DemoMemberUseCase = emailService
     private val social: SignInUseCase = memberService
     private val manage: ManageMemberUseCase = memberService
 
@@ -259,5 +262,35 @@ class EmailAccountUseCaseTest {
 
         assertThatThrownBy { accounts.signIn(email, password) }.isInstanceOf(MemberException.InvalidCredentials::class.java)
         assertThat(signUp(nickname = "다시가입").id).isNotEqualTo(member.id)
+    }
+
+    @Test
+    fun `시연 회원은 인증 없이 만들어지고, 보통 이메일 회원처럼 로그인한다`() {
+        val created = demo.register(DemoMemberCommand("AFSKPY37@roomate.test", "Demo1234pw", "포근한소파12"))
+
+        assertThat(accounts.signIn("afskpy37@roomate.test", "Demo1234pw").id).isEqualTo(created.id)
+        assertThat(created.joinedVia).isEqualTo(AuthProvider.EMAIL)
+        assertThat(created.nickname).isEqualTo("포근한소파12")
+        assertThat(mail.sent).isEmpty()
+    }
+
+    @Test
+    fun `같은 이메일로 다시 등록하면 그 회원 그대로이고 비밀번호도 바뀌지 않는다`() {
+        val first = demo.register(DemoMemberCommand("seed@roomate.test", "Demo1234pw", "시연회원"))
+        val again = demo.register(DemoMemberCommand("seed@roomate.test", "Other5678pw", "다른이름"))
+
+        assertThat(again.id).isEqualTo(first.id)
+        assertThat(accounts.signIn("seed@roomate.test", "Demo1234pw").id).isEqualTo(first.id)
+    }
+
+    @Test
+    fun `시연 회원도 비밀번호 규칙을 지키고, 닉네임이 겹치면 숫자를 붙인다`() {
+        demo.register(DemoMemberCommand("a@roomate.test", "Demo1234pw", "시연회원"))
+
+        val second = demo.register(DemoMemberCommand("b@roomate.test", "Demo1234pw", "시연회원"))
+
+        assertThat(second.nickname).startsWith("시연회원").hasSize(8)
+        assertThatThrownBy { demo.register(DemoMemberCommand("c@roomate.test", "short", "세번째")) }
+            .isInstanceOf(IllegalArgumentException::class.java)
     }
 }

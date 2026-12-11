@@ -46,6 +46,10 @@ data class RecommendationResponse(
         val priceTier: String?,
         /** 누구를 위한 상품인지: ADULT / KIDS / BABY */
         val audience: String,
+        /** 판매가 (시연용 원화). 모르면 null */
+        val priceKrw: Int? = null,
+        /** true 면 원본 가격이 없어 품목 중앙값으로 정한 예상가 */
+        val priceEstimated: Boolean = false,
     )
 }
 
@@ -77,4 +81,6 @@ fun RecommendedItem.toResponse() = RecommendationResponse.ItemResponse(
     ratingCount = product.popularity(),
     priceTier = product.attributes.priceTier?.name,
     audience = product.audience.name,
+    priceKrw = product.price?.krw,
+    priceEstimated = product.price?.estimated ?: false,
 )

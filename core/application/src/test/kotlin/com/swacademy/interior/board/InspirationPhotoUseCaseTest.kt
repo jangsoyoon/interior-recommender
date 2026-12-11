@@ -71,12 +71,13 @@ class InspirationPhotoUseCaseTest {
     }
 
     @Test
-    fun `우리 집 보드에는 사진을 올릴 수 없고 파일도 저장하지 않는다`() {
+    fun `보드는 모두 사진을 모으므로 예전 우리 집 보드에도 사진을 올릴 수 있다`() {
         val home = manage.create(CreateBoardCommand(me, BoardKind.HOME, "침실"))
 
-        assertThatThrownBy { upload(home.id) }.isInstanceOf(BoardException.PhotoNotAllowed::class.java)
-        assertThat(storage.storedCount()).isZero()
-        assertThat(queue.enqueued).isEmpty()
+        val analysis = upload(home.id)
+
+        assertThat(boards.findById(home.id)!!.photos().map { it.analysisId }).containsExactly(analysis.id)
+        assertThat(queue.enqueued).containsExactly(analysis.id)
     }
 
     @Test

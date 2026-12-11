@@ -23,6 +23,8 @@ class Product(
     val ratingCount: Int = 0,
     /** 누구를 위한 상품인지 (어른·아이·아기). 모르면 어른용 */
     val audience: Audience = Audience.ADULT,
+    /** 판매가 (시연용 원화). 모르면 null */
+    val price: Price? = null,
 ) {
     /**
      * 사람들이 얼마나 사서 써 봤는지. 아마존 평점 수와 우리 데이터의 리뷰 수 중 큰 값.
@@ -44,4 +46,16 @@ class Product(
 
     override fun equals(other: Any?): Boolean = other is Product && other.id == id
     override fun hashCode(): Int = id.hashCode()
+}
+
+/**
+ * 판매가 (원). 시연용: 아마존 원본 가격을 고정 환율로 바꾼 값이고,
+ * 원본 가격이 없는 상품은 같은 품목 중앙값으로 정한 예상가(estimated)다
+ */
+data class Price(val krw: Int, val estimated: Boolean = false) {
+    init {
+        require(krw > 0) { "가격은 0보다 커야 합니다" }
+    }
+
+    operator fun times(quantity: Int): Long = krw.toLong() * quantity
 }

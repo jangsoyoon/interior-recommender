@@ -60,10 +60,35 @@ class CatalogAndInteractionUseCaseTest {
     fun `카테고리로 좁히고 개수를 제한한다`() {
         products.save(named("T1", "Table A"), named("T2", "Table B"), named("C1", "Chair A", category = CHAIRS))
 
-        val found = catalog.search(SearchProductsQuery(category = TABLES, limit = 1))
+        val found = catalog.search(SearchProductsQuery(categories = setOf(TABLES), limit = 1))
 
         assertThat(found).hasSize(1)
         assertThat(found.single().category).isEqualTo(TABLES)
+    }
+
+    @Test
+    fun `여러 품목을 한 번에 찾는다 (큰 분류)`() {
+        products.save(named("T1", "Table A"), named("C1", "Chair A", category = CHAIRS), named("X1", "Other", category = com.swacademy.interior.recommendation.domain.Category("Vases")))
+
+        val found = catalog.search(SearchProductsQuery(categories = setOf(TABLES, CHAIRS)))
+
+        assertThat(found.map { it.id.value }).containsExactlyInAnyOrder("T1", "C1")
+    }
+
+    @Test
+    fun `쪽을 넘기면 앞 쪽과 겹치지 않고 이어진다`() {
+        products.save(named("T1", "Table A", reviews = 5), named("T2", "Table B", reviews = 4), named("T3", "Table C", reviews = 3))
+
+        val first = catalog.search(SearchProductsQuery(limit = 2))
+        val second = catalog.search(SearchProductsQuery(limit = 2, offset = 2))
+
+        assertThat(first.map { it.id.value }).containsExactly("T1", "T2")
+        assertThat(second.map { it.id.value }).containsExactly("T3")
+    }
+
+    @Test
+    fun `offset 이 음수면 거절한다`() {
+        assertThatThrownBy { SearchProductsQuery(offset = -1) }.isInstanceOf(IllegalArgumentException::class.java)
     }
 
     @Test

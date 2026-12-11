@@ -1,9 +1,12 @@
 package com.swacademy.interior.recommendation.adapter.out.embedding
 
 import com.swacademy.interior.recommendation.application.port.out.PersonalTastePort
+import com.swacademy.interior.recommendation.application.port.out.ReviewerScores
+import com.swacademy.interior.recommendation.application.port.out.ReviewerTastePort
 import com.swacademy.interior.recommendation.application.port.out.TasteScores
 import com.swacademy.interior.recommendation.domain.PairModelKind
 import com.swacademy.interior.recommendation.domain.ProductId
+import com.swacademy.interior.recommendation.domain.ReviewerModel
 import org.slf4j.LoggerFactory
 import org.springframework.boot.context.properties.ConfigurationProperties
 import org.springframework.boot.context.properties.EnableConfigurationProperties
@@ -32,7 +35,7 @@ import java.nio.file.Path
 @Component
 class SpikeTasteAdapter(
     properties: SpikeProperties,
-) : PersonalTastePort {
+) : PersonalTastePort, ReviewerTastePort {
     private val log = LoggerFactory.getLogger(javaClass)
     private val models: List<Model> =
         properties.allDirs().mapNotNull { load(it, Kind.LEARNED) } +
@@ -41,7 +44,8 @@ class SpikeTasteAdapter(
     /** LEARNED: 구매 기록으로 학습한 상품 벡터 (내적). TEXT: 프로필 글의 텍스트 투영 벡터 (길이 1, 코사인) */
     private enum class Kind(val score: String) { LEARNED("dot"), TEXT("cosine") }
 
-    private class Model(val version: String, val store: EmbeddingStore, val kind: Kind)
+    /** users: 학습 데이터 리뷰어의 사용자 벡터 (user_emb.f32 가 있는 학습 모델만). "리뷰어로 체험하기"에 쓴다 */
+    private class Model(val version: String, val store: EmbeddingStore, val kind: Kind, val users: EmbeddingStore? = null, val dataset: String = "")
 
     private fun load(dir: String, kind: Kind): Model? {
         val path = Path.of(dir)
@@ -71,7 +75,12 @@ class SpikeTasteAdapter(
         // 텍스트 투영은 같은 학습에서 나왔어도 다른 벡터라 버전을 나눠 기록한다
         val version = if (kind == Kind.TEXT) "$baseVersion-text" else baseVersion
         log.info("SPiKE {} 모델 {} ({}) 상품 벡터 {}개 로드 ({}차원)", kind, version, stringField(text, "dataset"), store.size, dim)
-        return Model(version, store, kind)
+        // 사용자 벡터: 아마존 리뷰어 ID → 행 (상품 ID 자리에 리뷰어 ID를 넣어 같은 저장소 형식으로 읽는다)
+        val users = if (kind == Kind.LEARNED && Files.exists(path.resolve("user_emb.f32")) && Files.exists(path.resolve("user_ids.txt"))) {
+            EmbeddingStore.load(path, dim, "user_emb.f32", "user_ids.txt", normalize = false)
+                .also { log.info("SPiKE 모델 {} 사용자 벡터 {}개 로드 (리뷰어로 체험하기)", version, it.size) }
+        } else null
+        return Model(version, store, kind, users, stringField(text, "dataset").orEmpty())
     }
 
     init {
@@ -122,6 +131,49 @@ class SpikeTasteAdapter(
             ?: results.maxBy { it.second.size }
         val pairKind = if (model.kind == Kind.TEXT) PairModelKind.TEXT else PairModelKind.LEARNED
         return TasteScores(scores, setOf(model.version), pairKind)
+    }
+
+    /**
+     * 리뷰어가 있는 학습 모델 하나에서, 그 사람의 사용자 벡터로 모델의 모든 상품을 매긴다 (모델 점수 그대로 = 내적).
+     * 팀원 sample_scores.csv 와 같은 계산이다
+     */
+    override fun topFor(model: ReviewerModel, reviewerId: String, limit: Int, exclude: Set<ProductId>): ReviewerScores {
+        val key = ProductId(reviewerId)
+        val found = modelWithUser(model, key) ?: return ReviewerScores.NONE
+        return scoreAll(found, key, limit, exclude)
+    }
+
+    /** 사용자 벡터끼리 코사인 (취향이 비슷한 리뷰어). 5만 명 × 64차원이라 매번 전부 훑어도 수십 ms */
+    override fun similarReviewers(model: ReviewerModel, reviewerId: String, limit: Int): List<Pair<String, Double>> {
+        val key = ProductId(reviewerId)
+        val found = modelWithUser(model, key) ?: return emptyList()
+        val users = found.users!!
+        val me = users.rowOf(key)!!
+        return (0 until users.size).asSequence()
+            .filter { it != me }
+            .map { row -> users.idAt(row).value to users.cosine(me, row) }
+            .sortedByDescending { it.second }
+            .take(limit)
+            .toList()
+    }
+
+    /** manifest 의 dataset 이름(interior_dining_v3, interior_room_v4b_mu3…)으로 다이닝·방 모델을 가른다 */
+    private fun modelWithUser(model: ReviewerModel, key: ProductId): Model? =
+        models.firstOrNull { m -> m.users?.rowOf(key) != null && m.dataset.contains(model.name.lowercase()) }
+
+    private fun scoreAll(model: Model, key: ProductId, limit: Int, exclude: Set<ProductId>): ReviewerScores {
+        val users = model.users!!
+        val userRow = users.rowOf(key)!!
+        val vector = users.vectorAt(userRow)
+        val store = model.store
+        val scored = (0 until store.size).asSequence()
+            .map { row -> store.idAt(row) to row }
+            .filter { (id, _) -> id !in exclude }
+            .map { (id, row) -> id to store.dotWith(vector, row) }
+            .sortedByDescending { it.second }
+            .take(limit)
+            .toList()
+        return ReviewerScores(scored, model.version)
     }
 
     // manifest 는 몇 개 값만 읽으면 돼서 JSON 라이브러리 없이 꺼낸다

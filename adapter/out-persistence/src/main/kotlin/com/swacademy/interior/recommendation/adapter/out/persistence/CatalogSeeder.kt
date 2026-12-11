@@ -17,6 +17,7 @@ import java.sql.Types
 
 /**
  * 파이썬 파이프라인 결과(out/backend/products.csv, complements.csv)를 PostgreSQL에 적재한다.
+ * 같은 폴더에 products_kr.csv(조달청 나라장터 상품, scripts/g2b_to_catalog.py)가 있으면 함께 적재한다 (열은 같다).
  * interior.seed.dir 이 설정됐을 때만 동작하고, 여러 번 실행해도 결과가 같다.
  *
  * 두 파일을 한 트랜잭션으로 바꾼다 (카테고리 이름이 바뀌어도 상품과 품목 연결표가 함께 바뀌게).
@@ -36,15 +37,22 @@ class CatalogSeeder(
     override fun run(args: ApplicationArguments) {
         val configured = properties.dir?.takeIf { it.isNotBlank() } ?: return
         val dir = Path.of(configured)
-        val (products, removed) = seedProducts(dir.resolve("products.csv"))
+        val (products, removed) = seedProducts(listOf(dir.resolve("products.csv")) + optional(dir.resolve(KOREAN_PRODUCTS)))
         val complements = seedComplements(dir.resolve("complements.csv"))
         log.info("카탈로그 적재 완료: 상품 {}개 (빠진 예전 상품 {}개 삭제), 품목 연결 {}건 ({})", products, removed, complements, dir)
     }
 
-    /** @return (적재한 상품 수, CSV에 없어 삭제한 예전 상품 수) */
-    private fun seedProducts(file: Path): Pair<Int, Int> {
-        val records = readCsv(file)
-        require(records.isNotEmpty()) { "products.csv 가 비어 있습니다. 카탈로그를 통째로 지우지 않도록 적재를 멈춥니다: $file" }
+    private fun optional(file: Path): List<Path> = if (Files.isRegularFile(file)) listOf(file) else emptyList()
+
+    /** @return (적재한 상품 수, 어느 CSV 에도 없어 삭제한 예전 상품 수) */
+    private fun seedProducts(files: List<Path>): Pair<Int, Int> {
+        val main = readCsv(files.first())
+        require(main.isNotEmpty()) { "products.csv 가 비어 있습니다. 카탈로그를 통째로 지우지 않도록 적재를 멈춥니다: ${files.first()}" }
+        val records = main + files.drop(1).flatMap { file ->
+            readCsv(file).also { log.info("추가 상품 파일 {}: {}개", file.fileName, it.size) }
+        }
+        val duplicates = records.groupingBy { it["item_id"] }.eachCount().filterValues { it > 1 }.keys
+        require(duplicates.isEmpty()) { "상품 파일끼리 item_id 가 겹칩니다: ${duplicates.take(5)}" }
         jdbcTemplate.batchUpdate(UPSERT_PRODUCT, records, BATCH_SIZE) { ps, r -> bindProduct(ps, r) }
         val ids = records.map { it["item_id"] }.toTypedArray()
         val removed = jdbcTemplate.update("delete from product where not (item_id = any(?))") { ps ->
@@ -87,6 +95,10 @@ class CatalogSeeder(
         ps.setNullableString(17, r["brand"])
         // 예전 내보내기 파일에는 audience 칸이 없다 → 어른용
         ps.setString(18, Audience.of(if (r.isMapped("audience")) r["audience"] else null).name)
+        // 가격 칸은 scripts/product_prices.py 가 더한다. 예전 파일이면 가격 없음
+        val krw = if (r.isMapped("price_krw")) r["price_krw"].toIntOrNull() else null
+        krw?.let { ps.setInt(19, it) } ?: ps.setNull(19, Types.INTEGER)
+        ps.setBoolean(20, r.isMapped("price_estimated") && r["price_estimated"].toBoolean())
     }
 
     private fun PreparedStatement.setNullableString(index: Int, value: String) =
@@ -106,12 +118,14 @@ class CatalogSeeder(
 
     companion object {
         private const val BATCH_SIZE = 500
+        const val KOREAN_PRODUCTS = "products_kr.csv"
 
         private val UPSERT_PRODUCT = """
             insert into product (item_id, name, title, category, scope, image_url, review_count,
                                  average_rating, rating_number, recommendable,
-                                 styles, finishes, color_names, color_bases, materials, price_tier, brand, audience)
-            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                 styles, finishes, color_names, color_bases, materials, price_tier, brand, audience,
+                                 price_krw, price_estimated)
+            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             on conflict (item_id) do update set
                 name = excluded.name, title = excluded.title, category = excluded.category,
                 scope = excluded.scope, image_url = excluded.image_url, review_count = excluded.review_count,
@@ -119,7 +133,8 @@ class CatalogSeeder(
                 recommendable = excluded.recommendable, styles = excluded.styles, finishes = excluded.finishes,
                 color_names = excluded.color_names, color_bases = excluded.color_bases,
                 materials = excluded.materials, price_tier = excluded.price_tier, brand = excluded.brand,
-                audience = excluded.audience
+                audience = excluded.audience, price_krw = excluded.price_krw,
+                price_estimated = excluded.price_estimated
         """.trimIndent()
     }
 }

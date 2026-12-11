@@ -77,7 +77,6 @@ class Board private constructor(
      * 어차피 못 붙일 사진이 저장소에 남지 않게 한다.
      */
     fun checkPhotoSlot() {
-        if (kind != BoardKind.INSPIRATION) throw BoardException.PhotoNotAllowed(id)
         require(photos.size < MAX_PHOTOS) { "보드 하나에는 사진을 ${MAX_PHOTOS}장까지 올릴 수 있습니다" }
     }
 

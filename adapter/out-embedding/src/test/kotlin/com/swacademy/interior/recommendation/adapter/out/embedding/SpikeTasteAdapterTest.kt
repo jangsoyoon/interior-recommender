@@ -1,6 +1,7 @@
 package com.swacademy.interior.recommendation.adapter.out.embedding
 
 import com.swacademy.interior.recommendation.domain.ProductId
+import com.swacademy.interior.recommendation.domain.ReviewerModel
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.within
 import org.junit.jupiter.api.Test
@@ -170,5 +171,50 @@ class SpikeTasteAdapterTest {
 
         assertThat(props.allDirs()).hasSize(1)
         assertThat(SpikeTasteAdapter(props).isEnabled()).isTrue()
+    }
+
+    /** export 폴더에 사용자 벡터(user_emb.f32 + user_ids.txt)를 더한다 */
+    private fun withUsers(dir: String, users: Map<String, Pair<Float, Float>>, dataset: String): String {
+        val path = Path.of(dir)
+        val buffer = ByteBuffer.allocate(users.size * 2 * 4).order(ByteOrder.LITTLE_ENDIAN)
+        users.values.forEach { (x, y) -> buffer.putFloat(x).putFloat(y) }
+        Files.write(path.resolve("user_emb.f32"), buffer.array())
+        Files.writeString(path.resolve("user_ids.txt"), users.keys.joinToString("\n", postfix = "\n"))
+        val manifest = Files.readString(path.resolve("manifest.json")).replace("{", "{\"dataset\": \"$dataset\", ")
+        Files.writeString(path.resolve("manifest.json"), manifest)
+        return dir
+    }
+
+    @Test
+    fun `리뷰어의 사용자 벡터로 그 모델의 모든 상품을 내적 순으로 매기고, 제외할 상품은 뺀다`() {
+        val dir = withUsers(dining(), mapOf("U1" to (1f to 0f)), "interior_dining_v3")
+        val adapter = adapter(dir)
+
+        val top = adapter.topFor(ReviewerModel.DINING, "U1", limit = 2, exclude = setOf(ProductId("A")))
+
+        // A(2,0)=2 는 제외, C(1,1)=1, B(0,4)=0
+        assertThat(top.items.map { it.first.value }).containsExactly("C", "B")
+        assertThat(top.items.first().second).isCloseTo(1.0, within(1e-6))
+        assertThat(top.modelVersion).isEqualTo("d1")
+    }
+
+    @Test
+    fun `리뷰어가 없거나 다른 모델(방)로 물으면 빈 결과`() {
+        val adapter = adapter(withUsers(dining(), mapOf("U1" to (1f to 0f)), "interior_dining_v3"))
+
+        assertThat(adapter.topFor(ReviewerModel.ROOM, "U1", 5, emptySet()).items).isEmpty()
+        assertThat(adapter.topFor(ReviewerModel.DINING, "NOBODY", 5, emptySet()).items).isEmpty()
+    }
+
+    @Test
+    fun `취향이 비슷한 리뷰어는 사용자 벡터 코사인 순이고 자기 자신은 빠진다`() {
+        val users = mapOf("U1" to (1f to 0f), "NEAR" to (3f to 1f), "FAR" to (0f to 1f), "MID" to (1f to 1f))
+        val adapter = adapter(withUsers(dining(), users, "interior_dining_v3"))
+
+        val similar = adapter.similarReviewers(ReviewerModel.DINING, "U1", limit = 2)
+
+        assertThat(similar.map { it.first }).containsExactly("NEAR", "MID")
+        assertThat(similar.first().second).isCloseTo(3 / Math.sqrt(10.0), within(1e-6))
+        assertThat(adapter.similarReviewers(ReviewerModel.ROOM, "U1", 2)).isEmpty()
     }
 }

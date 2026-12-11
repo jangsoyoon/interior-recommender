@@ -6,5 +6,6 @@ plugins {
 dependencies {
     implementation(project(":core:application"))
     implementation("org.springframework.boot:spring-boot")
+    implementation("org.apache.commons:commons-csv:1.14.0")
     testImplementation("org.springframework.boot:spring-boot-starter-test")
 }

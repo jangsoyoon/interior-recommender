@@ -37,10 +37,17 @@ class CatalogController(
     @GetMapping("/products")
     fun search(
         @RequestParam(required = false) query: String?,
+        /** 품목 하나 (?category=Beds) */
         @RequestParam(required = false) category: String?,
+        /** 여러 품목을 한 번에: | 로 잇는다 (?categories=Tables|Chairs). 품목 이름에 쉼표가 있어서(Cups, Mugs, & Saucers) 쉼표로 나누지 않는다 */
+        @RequestParam(required = false) categories: String?,
         @RequestParam(defaultValue = "20") limit: Int,
-    ): List<ProductSummaryResponse> =
-        browseCatalog.search(SearchProductsQuery(query, category?.let(::Category), limit)).map { it.toSummary() }
+        @RequestParam(defaultValue = "0") offset: Int,
+    ): List<ProductSummaryResponse> {
+        val picked = (listOfNotNull(category) + categories.orEmpty().split("|"))
+            .map { it.trim() }.filter { it.isNotEmpty() }.map(::Category).toSet()
+        return browseCatalog.search(SearchProductsQuery(query, picked, limit, offset)).map { it.toSummary() }
+    }
 
     /** 상품 상세 화면 */
     @GetMapping("/products/{itemId}")
@@ -60,6 +67,12 @@ data class ProductSummaryResponse(
     val ratingCount: Int,
     val styles: Set<String>,
     val colors: Set<String>,
+    val brand: String? = null,
+    /** 품목 안 가격대 (BUDGET ~ LUXURY). 모르면 null */
+    val priceTier: String? = null,
+    /** 판매가 (시연용 원화). 모르면 null */
+    val priceKrw: Int? = null,
+    val priceEstimated: Boolean = false,
 )
 
 data class ProductDetailResponse(
@@ -78,6 +91,8 @@ data class ProductDetailResponse(
     val finishes: Set<String>,
     /** 누구를 위한 상품인지: ADULT / KIDS / BABY */
     val audience: String,
+    val priceKrw: Int? = null,
+    val priceEstimated: Boolean = false,
 )
 
 fun Product.toDetail() = ProductDetailResponse(
@@ -93,6 +108,8 @@ fun Product.toDetail() = ProductDetailResponse(
     materials = attributes.materials,
     finishes = attributes.finishes,
     audience = audience.name,
+    priceKrw = price?.krw,
+    priceEstimated = price?.estimated ?: false,
 )
 
 fun Product.toSummary() = ProductSummaryResponse(
@@ -104,6 +121,10 @@ fun Product.toSummary() = ProductSummaryResponse(
     ratingCount = popularity(),
     styles = attributes.styles,
     colors = attributes.colors.map { it.name }.toSet(),
+    brand = attributes.brand,
+    priceTier = attributes.priceTier?.name,
+    priceKrw = price?.krw,
+    priceEstimated = price?.estimated ?: false,
 )
 
 /** 추천에 대한 사용자 행동(노출·클릭·저장) 기록. 화면이 모아서 한 번에 보낸다 */

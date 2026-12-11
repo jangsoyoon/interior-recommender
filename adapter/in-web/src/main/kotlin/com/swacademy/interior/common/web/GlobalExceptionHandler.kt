@@ -6,6 +6,7 @@ import com.swacademy.interior.member.adapter.`in`.web.AppLoginException
 import com.swacademy.interior.member.application.port.out.MailDeliveryFailed
 import com.swacademy.interior.member.domain.MemberException
 import com.swacademy.interior.recommendation.domain.RecommendationException
+import com.swacademy.interior.shopping.domain.CartException
 import org.slf4j.LoggerFactory
 import org.springframework.http.ProblemDetail
 import org.springframework.web.bind.MethodArgumentNotValidException
@@ -28,6 +29,7 @@ class GlobalExceptionHandler {
         is RecommendationException.NoComplementCategory -> problem(ErrorCode.NO_COMPLEMENT_CATEGORY, e.message)
         is RecommendationException.RoomNotReady -> problem(ErrorCode.ROOM_NOT_READY, e.message)
         is RecommendationException.NoCandidates -> problem(ErrorCode.NO_CANDIDATES, e.message)
+        is RecommendationException.ReviewerNotFound -> problem(ErrorCode.REVIEWER_NOT_FOUND, e.message)
     }
 
     @ExceptionHandler(RoomAnalysisException::class)
@@ -63,6 +65,12 @@ class GlobalExceptionHandler {
         is AppLoginException.InvalidToken -> problem(ErrorCode.AUTH_INVALID_TOKEN, null)  // 제공자 응답 내용은 내려보내지 않는다
         is AppLoginException.ProviderDisabled -> problem(ErrorCode.AUTH_PROVIDER_DISABLED, e.message)
         is AppLoginException.RedirectNotAllowed -> problem(ErrorCode.AUTH_REDIRECT_NOT_ALLOWED, e.message)
+    }
+
+    @ExceptionHandler(CartException::class)
+    fun handleCart(e: CartException): ProblemDetail = when (e) {
+        is CartException.ItemNotInCart -> problem(ErrorCode.CART_ITEM_NOT_FOUND, e.message)
+        is CartException.ProductNotFound -> problem(ErrorCode.SHOPPING_PRODUCT_NOT_FOUND, e.message)
     }
 
     @ExceptionHandler(BoardException::class)

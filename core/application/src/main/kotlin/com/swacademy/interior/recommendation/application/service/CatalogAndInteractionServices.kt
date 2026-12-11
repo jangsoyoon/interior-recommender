@@ -24,7 +24,7 @@ class CatalogQueryService(
 ) : BrowseCatalogUseCase {
 
     override fun search(query: SearchProductsQuery): List<Product> =
-        productRepository.searchByKeyword(query.keyword?.trim()?.takeIf { it.isNotEmpty() }, query.category, query.limit)
+        productRepository.searchByKeyword(query.keyword?.trim()?.takeIf { it.isNotEmpty() }, query.categories, query.limit, query.offset)
 
     override fun anchorCategories(): List<Category> = complementCategoryRepository.anchorCategories()
 

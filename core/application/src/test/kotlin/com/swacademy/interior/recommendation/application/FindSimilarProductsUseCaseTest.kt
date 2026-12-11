@@ -9,6 +9,10 @@ import com.swacademy.interior.recommendation.application.fake.product
 import com.swacademy.interior.recommendation.application.fake.white
 import com.swacademy.interior.recommendation.application.port.`in`.FindSimilarCommand
 import com.swacademy.interior.recommendation.application.port.`in`.FindSimilarProductsUseCase
+import com.swacademy.interior.recommendation.application.port.`in`.FindSimilarToProductUseCase
+import com.swacademy.interior.recommendation.application.port.`in`.SimilarToProductCommand
+import com.swacademy.interior.recommendation.domain.RecommendationException
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import com.swacademy.interior.recommendation.application.service.FindSimilarProductsService
 import com.swacademy.interior.recommendation.domain.RoomPiece
 import com.swacademy.interior.recommendation.domain.WeightedCompatibilityScoring
@@ -20,8 +24,9 @@ class FindSimilarProductsUseCaseTest {
 
     private val products = FakeProductRepository()
     private val images = FakeImageSimilarityPort()
-    private val useCase: FindSimilarProductsUseCase =
-        FindSimilarProductsService(products, images, WeightedCompatibilityScoring.default())
+    private val service = FindSimilarProductsService(products, images, WeightedCompatibilityScoring.default())
+    private val useCase: FindSimilarProductsUseCase = service
+    private val similarToProduct: FindSimilarToProductUseCase = service
 
     private val chairPiece = RoomPiece(CHAIRS, colors = setOf("Brown"))
     private val cropVector = FloatArray(4) { 0.5f }
@@ -85,5 +90,38 @@ class FindSimilarProductsUseCaseTest {
         products.save(*(1..10).map { product("C$it", CHAIRS) }.toTypedArray())
 
         assertThat(useCase.findSimilar(FindSimilarCommand(chairPiece, limit = 3)).items).hasSize(3)
+    }
+
+    @Test
+    fun `상품과 비슷한 상품은 사진이 더 닮은 순이고 같은 품목만, 자기 자신은 빠진다`() {
+        val anchor = product("C0", CHAIRS)
+        val close = product("C1", CHAIRS)
+        val far = product("C2", CHAIRS)
+        products.save(anchor, close, far, product("T1", TABLES))
+        images.register(anchor, close, 0.9)
+        images.register(anchor, far, 0.2)
+
+        val result = similarToProduct.similarTo(SimilarToProductCommand("C0"))
+
+        assertThat(result.items.map { it.product.id }).containsExactly(close.id, far.id)
+        assertThat(result.modelVersion).endsWith("+similar")
+    }
+
+    @Test
+    fun `사진이 없으면 같은 색인 상품이 앞선다`() {
+        val anchor = product("C0", CHAIRS, colors = setOf(brown))
+        val brownChair = product("C1", CHAIRS, colors = setOf(brown))
+        val whiteChair = product("C2", CHAIRS, colors = setOf(white), reviewCount = 100)
+        products.save(anchor, brownChair, whiteChair)
+
+        val result = similarToProduct.similarTo(SimilarToProductCommand("C0"))
+
+        assertThat(result.items.first().product.id).isEqualTo(brownChair.id)
+    }
+
+    @Test
+    fun `없는 상품이면 ProductNotFound`() {
+        assertThatThrownBy { similarToProduct.similarTo(SimilarToProductCommand("NOPE")) }
+            .isInstanceOf(RecommendationException.ProductNotFound::class.java)
     }
 }

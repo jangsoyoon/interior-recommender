@@ -15,4 +15,8 @@ sealed class RecommendationException(message: String) : RuntimeException(message
     /** 이 품목에 추천할 수 있는 상품이 카탈로그에 없음 (한 세트의 중심 가구를 고를 수 없을 때) */
     class NoCandidates(val category: Category) :
         RecommendationException("추천할 상품이 없습니다: ${category.name}")
+
+    /** 리뷰어로 체험하기: 학습 데이터에 없는 리뷰어 (또는 체험 데이터가 꺼져 있음) */
+    class ReviewerNotFound(val reviewerId: String) :
+        RecommendationException("리뷰어를 찾을 수 없습니다: $reviewerId")
 }

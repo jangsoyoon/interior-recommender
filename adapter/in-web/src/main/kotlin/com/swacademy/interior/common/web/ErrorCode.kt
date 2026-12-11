@@ -16,6 +16,7 @@ enum class ErrorCode(val code: String, val status: HttpStatus, val title: String
     NO_COMPLEMENT_CATEGORY("REC-422-001", HttpStatus.UNPROCESSABLE_ENTITY, "함께 추천할 품목이 없습니다"),
     ROOM_NOT_READY("REC-409-001", HttpStatus.CONFLICT, "공간 분석이 아직 끝나지 않았습니다"),
     NO_CANDIDATES("REC-404-002", HttpStatus.NOT_FOUND, "추천할 상품이 없습니다"),
+    REVIEWER_NOT_FOUND("REC-404-003", HttpStatus.NOT_FOUND, "리뷰어를 찾을 수 없습니다"),
 
     ANALYSIS_NOT_FOUND("ANA-404-001", HttpStatus.NOT_FOUND, "분석을 찾을 수 없습니다"),
     INVALID_PHOTO("ANA-400-001", HttpStatus.BAD_REQUEST, "사진을 처리할 수 없습니다"),
@@ -39,6 +40,9 @@ enum class ErrorCode(val code: String, val status: HttpStatus, val title: String
     AUTH_TOO_FREQUENT("AUTH-429-001", HttpStatus.TOO_MANY_REQUESTS, "인증 메일을 너무 자주 요청했습니다"),
     AUTH_MAIL_FAILED("AUTH-503-001", HttpStatus.SERVICE_UNAVAILABLE, "인증 메일을 보내지 못했습니다. 잠시 후 다시 시도해 주세요"),
     AUTH_REDIRECT_NOT_ALLOWED("AUTH-400-001", HttpStatus.BAD_REQUEST, "허용되지 않은 돌아올 주소입니다"),
+
+    CART_ITEM_NOT_FOUND("SHP-404-001", HttpStatus.NOT_FOUND, "장바구니에 없는 상품입니다"),
+    SHOPPING_PRODUCT_NOT_FOUND("SHP-404-002", HttpStatus.NOT_FOUND, "상품을 찾을 수 없습니다"),
 
     BOARD_NOT_FOUND("BRD-404-001", HttpStatus.NOT_FOUND, "보드를 찾을 수 없습니다"),
     BOARD_PRODUCT_NOT_FOUND("BRD-404-002", HttpStatus.NOT_FOUND, "상품을 찾을 수 없습니다"),

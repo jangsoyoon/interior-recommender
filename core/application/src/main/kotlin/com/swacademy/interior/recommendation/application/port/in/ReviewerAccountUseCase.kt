@@ -1,0 +1,18 @@
+package com.swacademy.interior.recommendation.application.port.`in`
+
+import com.swacademy.interior.recommendation.domain.ReviewerKey
+
+/**
+ * 시연 회원의 취향: 학습 데이터 리뷰어 한 명을 회원 한 명에 연결해 두면, 그 회원이 (보통 이메일 로그인으로) 들어왔을 때
+ * 첫 화면에서 모델(SPiKE 사용자 벡터)이 그 사람에게 추천하는 상품과 그 사람이 리뷰한 상품을 본다
+ */
+interface ReviewerAccountUseCase {
+    /**
+     * 회원에 리뷰어를 연결한다 (여러 번 불러도 같다). 체험 데이터에 없는 리뷰어면 RecommendationException.ReviewerNotFound,
+     * 그 리뷰어가 이미 다른 회원에 연결돼 있거나 이 회원이 다른 리뷰어에 연결돼 있으면 IllegalStateException
+     */
+    fun link(memberId: String, reviewer: ReviewerKey)
+
+    /** 연결된 회원이면 그 리뷰어의 리뷰·추천, 아니면 null */
+    fun tasteOf(memberId: String, limit: Int = 24): ReviewerExploration?
+}

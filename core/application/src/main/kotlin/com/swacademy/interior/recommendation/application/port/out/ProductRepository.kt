@@ -22,5 +22,7 @@ interface ProductRepository : Repository<Product, ProductId> {
      * 상품 검색 (기준 상품 고르기용). 검색어는 이름 기준, 카테고리는 선택.
      * 품질 필터를 통과한 상품을 먼저, 그 안에서 리뷰 많은 순으로 돌려준다
      */
-    fun searchByKeyword(keyword: String?, category: Category?, limit: Int): List<Product>
+    /** 인기 순. offset 개를 건너뛰고 limit 개 (상품 목록 화면의 "더 보기") */
+    /** categories 가 비어 있으면 모든 품목 */
+    fun searchByKeyword(keyword: String?, categories: Collection<Category>, limit: Int, offset: Int = 0): List<Product>
 }

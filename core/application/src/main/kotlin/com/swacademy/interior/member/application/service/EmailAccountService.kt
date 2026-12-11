@@ -1,6 +1,8 @@
 package com.swacademy.interior.member.application.service
 
 import com.swacademy.interior.member.application.port.`in`.AddEmailCommand
+import com.swacademy.interior.member.application.port.`in`.DemoMemberCommand
+import com.swacademy.interior.member.application.port.`in`.DemoMemberUseCase
 import com.swacademy.interior.member.application.port.`in`.EmailAccountUseCase
 import com.swacademy.interior.member.application.port.`in`.EmailSignUpCommand
 import com.swacademy.interior.member.application.port.`in`.EmailVerificationUseCase
@@ -52,7 +54,7 @@ class EmailAccountService(
     private val hasher: SecretHasherPort,
     private val mail: VerificationMailPort,
     private val socialUnlink: SocialUnlinkPort,
-) : EmailVerificationUseCase, EmailAccountUseCase, LoginMethodUseCase {
+) : EmailVerificationUseCase, EmailAccountUseCase, LoginMethodUseCase, DemoMemberUseCase {
 
     private val random = SecureRandom()
     private val nicknames = UniqueNickname(members)
@@ -100,6 +102,18 @@ class EmailAccountService(
         val member = members.save(Member.joinWithEmail(nickname))
         credentials.save(PasswordCredential.register(member.id, email, hasher.hash(command.password)))
         verification.consume()
+        return member
+    }
+
+    /** 가입(signUp)과 같은 규칙(이메일 형식·비밀번호 규칙·닉네임 규칙)을 지킨다. 닉네임이 겹치면 숫자를 붙인다 */
+    override fun register(command: DemoMemberCommand): Member {
+        val email = Email.normalized(command.email)
+        credentials.findByEmail(email)?.let { return activeMember(it.memberId) }
+        PasswordPolicy.validate(command.password)
+        val nickname = nicknames.freeOrSuffixed(Nickname.validated(command.nickname)) ?: throw MemberException.NicknameTaken()
+
+        val member = members.save(Member.joinWithEmail(nickname))
+        credentials.save(PasswordCredential.register(member.id, email, hasher.hash(command.password)))
         return member
     }
 

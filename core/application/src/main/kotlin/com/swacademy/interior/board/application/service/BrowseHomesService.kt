@@ -53,19 +53,19 @@ class BrowseHomesService(
      * 분석이 안 끝났거나 지워졌으면 후보에서 뺀다. 기준 사진과 같은 분석(내가 올린 사진)도 뺀다
      */
     private fun candidateOf(board: Board, baseAnalysisId: String): Candidate? {
-        val analysisId = when (board.kind) {
-            BoardKind.INSPIRATION -> board.photos().lastOrNull()?.analysisId
-            BoardKind.HOME -> board.pins().lastOrNull { it.analysisId != null }?.analysisId
-        } ?: return null
+        // 보드는 이제 모두 사진을 모은다 (예전 우리 집 보드도). 올린 사진이 없는 예전 우리 집 보드만 담은 상품의 공간 사진을 쓴다
+        val photoId = board.photos().lastOrNull()?.analysisId
+        val analysisId = photoId
+            ?: board.pins().takeIf { board.kind == BoardKind.HOME }?.lastOrNull { it.analysisId != null }?.analysisId
+            ?: return null
         if (analysisId == baseAnalysisId) return null
         val look = try {
             lookOf(analyses.get(analysisId))
         } catch (e: RoomAnalysisException.NotFound) {
             null
         } ?: return null
-        // 우리 집 보드의 공간 사진은 그 회원의 실제 방이라, 비교에만 쓰고 화면에는 내보내지 않는다
-        val photo = if (board.kind == BoardKind.INSPIRATION) analysisId else null
-        return Candidate(board, look, photo)
+        // 보드에 올린 사진만 화면에 낸다. 담은 상품의 공간 사진은 그 회원의 실제 방이라, 비교에만 쓰고 내보내지 않는다
+        return Candidate(board, look, photoId)
     }
 
     private fun lookOf(analysis: RoomAnalysis): HomeLook? =
