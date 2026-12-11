@@ -1,6 +1,6 @@
 spring:
   application:
-    name: interior-recommender
+    name: interior-api
   threads:
     virtual:
       enabled: true          # Java 21 가상 스레드: 블로킹 I/O(JDBC)를 그대로 쓰면서 동시 처리

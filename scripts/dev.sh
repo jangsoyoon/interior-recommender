@@ -6,8 +6,8 @@
 #   ./scripts/dev.sh --no-worker  워커 없이
 #   ./scripts/dev.sh --qwen       워커를 로컬 Qwen 으로 (Claude API 키 없이)
 #
-# 폴더 구조: interior-recommender, interior-data, interior-web 이 같은 상위 폴더에 있다고 본다.
-# 사진 폴더는 서버와 워커가 같은 곳을 보게 맞춘다 (INTERIOR_PHOTO_DIR, 없으면 interior-recommender/data/photos).
+# 폴더 구조: interior-api, interior-data, interior-web 이 같은 상위 폴더에 있다고 본다.
+# 사진 폴더는 서버와 워커가 같은 곳을 보게 맞춘다 (INTERIOR_PHOTO_DIR, 없으면 interior-api/data/photos).
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
