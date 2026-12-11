@@ -31,9 +31,21 @@ class LocalPhotoStorage(
 
     /** 저장소 폴더 안의 파일만 읽는다 (DB에 남은 경로가 무엇이든 폴더 밖은 열지 않음) */
     override fun read(path: String): StoredPhoto? {
-        val file = Path.of(path).toAbsolutePath().normalize()
-        if (!file.startsWith(root) || !Files.isRegularFile(file)) return null
+        val file = locate(path) ?: return null
         return StoredPhoto(Files.readAllBytes(file), contentTypeOf(file))
+    }
+
+    /**
+     * DB의 절대 경로가 저장소 폴더 밖이면(폴더 이름을 바꿨거나 다른 컴퓨터에서 복원한 DB)
+     * 끝의 {분석번호}/{파일} 만 떼어 지금 저장소 폴더에서 찾는다. 그래도 저장소 폴더 밖은 열지 않는다
+     */
+    private fun locate(path: String): Path? {
+        val file = Path.of(path).toAbsolutePath().normalize()
+        if (file.startsWith(root)) return file.takeIf { Files.isRegularFile(it) }
+        val name = file.fileName ?: return null
+        val dir = file.parent?.fileName ?: return null
+        val moved = root.resolve(dir.toString()).resolve(name.toString()).normalize()
+        return moved.takeIf { it.parent?.parent == root && Files.isRegularFile(it) }
     }
 
     /** {root}/{analysisId} 폴더를 통째로 지운다. 번호가 저장소 폴더 밖을 가리키면(../ 등) 아무것도 하지 않는다 */

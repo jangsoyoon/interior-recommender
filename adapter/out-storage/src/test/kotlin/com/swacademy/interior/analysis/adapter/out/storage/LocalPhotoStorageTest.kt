@@ -60,6 +60,15 @@ class LocalPhotoStorageTest {
     }
 
     @Test
+    fun `DB 경로가 예전 폴더를 가리켜도 지금 저장소 폴더의 같은 사진을 읽는다`() {
+        val storage = storage()
+        storage.store("a1", PhotoKind.ROOM, png())
+
+        assertThat(storage.read("/old/project/data/photos/a1/room.jpg")).isNotNull()
+        assertThat(storage.read("/old/project/data/photos/a2/room.jpg")).isNull()
+    }
+
+    @Test
     fun `저장소 밖 경로는 읽지 않는다`() {
         val outside = Files.writeString(temp.resolve("secret.jpg"), "x")
 

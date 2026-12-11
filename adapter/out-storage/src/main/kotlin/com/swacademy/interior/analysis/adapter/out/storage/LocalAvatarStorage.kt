@@ -41,10 +41,15 @@ class LocalAvatarStorage(
         inside(path)?.let(Files::deleteIfExists)
     }
 
-    /** 저장소 폴더 바로 아래 파일만 (DB에 남은 경로가 무엇이든 밖은 열지 않음) */
+    /**
+     * 저장소 폴더 바로 아래 파일만 (DB에 남은 경로가 무엇이든 밖은 열지 않음).
+     * 경로가 다른 폴더를 가리키면(폴더 이름을 바꿨거나 다른 컴퓨터에서 복원한 DB) 파일 이름만 떼어 지금 폴더에서 찾는다
+     */
     private fun inside(path: String): Path? {
         val file = Path.of(path).toAbsolutePath().normalize()
-        return file.takeIf { it.parent == root }
+        if (file.parent == root) return file
+        val name = file.fileName?.toString() ?: return null
+        return root.resolve(name).normalize().takeIf { it.parent == root }
     }
 
     private fun squareJpeg(jpeg: ByteArray): ByteArray {
