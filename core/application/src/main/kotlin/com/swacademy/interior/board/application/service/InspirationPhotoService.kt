@@ -35,7 +35,7 @@ class InspirationPhotoService(
 
         // 추구미 사진 한 장 = 그 사진을 공간 사진으로 보는 분석 하나 (가구 위치까지 나와서 "+ 비슷한 상품"에 쓴다)
         val analysis = requestAnalysis.request(RequestRoomAnalysisCommand(roomPhoto = command.photo))
-        board.addPhoto(analysis.id)
+        board.addPhoto(analysis.id, credit = command.credit)
         return analysis
     }
 

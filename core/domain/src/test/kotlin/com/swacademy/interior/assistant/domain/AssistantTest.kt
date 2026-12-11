@@ -15,6 +15,18 @@ class AssistantTest {
     }
 
     @Test
+    fun `상품 줄은 카드의 한 줄 이유가 되고 요약 글에서 빠진다`() {
+        val m = ProductMentions.extract(
+            "원목 협탁 세 개를 골랐어요.\n[[B01]] 월넛 브라운, 서랍 수납 · 58,400원\n- [[B02]]: 체리색 오픈 선반\n또 어떤 걸 찾아 드릴까요?",
+            setOf("B01", "B02"),
+        )
+
+        assertThat(m.text).isEqualTo("원목 협탁 세 개를 골랐어요.\n또 어떤 걸 찾아 드릴까요?")
+        assertThat(m.productIds).containsExactly("B01", "B02")
+        assertThat(m.notes).containsEntry("B01", "월넛 브라운, 서랍 수납 · 58,400원").containsEntry("B02", "체리색 오픈 선반")
+    }
+
+    @Test
     fun `대화는 최근 것만, 도우미 말로 시작하지 않게 자른다`() {
         val history = (1..20).map { ChatMessage(if (it % 2 == 0) ChatRole.USER else ChatRole.ASSISTANT, "m$it") }
 

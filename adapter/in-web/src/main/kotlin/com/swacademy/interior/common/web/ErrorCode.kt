@@ -47,6 +47,8 @@ enum class ErrorCode(val code: String, val status: HttpStatus, val title: String
     ORDER_NOT_FOUND("SHP-404-004", HttpStatus.NOT_FOUND, "주문을 찾을 수 없습니다"),
     ASSISTANT_UNAVAILABLE("AST-503-001", HttpStatus.SERVICE_UNAVAILABLE, "쇼핑 도우미가 아직 켜져 있지 않아요"),
     ASSISTANT_FAILED("AST-502-001", HttpStatus.BAD_GATEWAY, "도우미가 답하지 못했어요"),
+    LOOK_NOT_FOUND("CUR-404-001", HttpStatus.NOT_FOUND, "꾸민 방을 찾을 수 없어요"),
+    CONVERSATION_NOT_FOUND("AST-404-001", HttpStatus.NOT_FOUND, "대화를 찾을 수 없어요"),
     EMPTY_ORDER("SHP-400-001", HttpStatus.BAD_REQUEST, "주문할 상품이 없습니다"),
     ORDER_NOT_CANCELLABLE("SHP-409-001", HttpStatus.CONFLICT, "배송이 시작된 주문은 취소할 수 없어요"),
     REVIEW_NOT_PURCHASED("SHP-403-001", HttpStatus.FORBIDDEN, "구매한 상품만 리뷰를 쓸 수 있어요"),

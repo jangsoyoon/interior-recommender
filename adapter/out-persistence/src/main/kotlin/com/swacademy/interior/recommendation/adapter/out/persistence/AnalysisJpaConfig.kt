@@ -17,6 +17,8 @@ import org.springframework.data.jpa.repository.config.EnableJpaRepositories
         "com.swacademy.interior.member.application.port.out",
         "com.swacademy.interior.board.application.port.out",
         "com.swacademy.interior.shopping.application.port.out",
+        "com.swacademy.interior.curation.application.port.out",
+        "com.swacademy.interior.assistant.application.port.out",
     ]
 )
 @EntityScan(
@@ -25,6 +27,8 @@ import org.springframework.data.jpa.repository.config.EnableJpaRepositories
         "com.swacademy.interior.member.domain",
         "com.swacademy.interior.board.domain",
         "com.swacademy.interior.shopping.domain",
+        "com.swacademy.interior.curation.domain",
+        "com.swacademy.interior.assistant.domain",
     ]
 )
 class AnalysisJpaConfig

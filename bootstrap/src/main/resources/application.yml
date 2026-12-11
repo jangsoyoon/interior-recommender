@@ -51,6 +51,7 @@ interior:
   assistant:
     # 쇼핑 도우미 (Claude 도구 사용). 키가 없으면 도우미가 꺼진 채로 뜬다. 키는 .env 의 ANTHROPIC_API_KEY
     api-key: ${ANTHROPIC_API_KEY:}
+    workspace-id: ${ANTHROPIC_WORKSPACE_ID:}
     model: ${INTERIOR_ASSISTANT_MODEL:claude-sonnet-5-5}
     max-tokens: 1024
   demo-fulfillment:

@@ -254,10 +254,14 @@ data class SimilarProductsResponse(
 
 data class BoardPhotoResponse(
     val analysisId: String,
-    /** 사진 파일 주소 (보드 공개 여부를 따른다) */
+    /** 사진 주소. 올린 사진은 우리 서버(보드 공개 여부를 따른다), 외부 사진은 원본 주소 */
     val url: String,
     val addedAt: Instant,
+    /** 외부 사진의 출처 (예: Unsplash 작가). 직접 올린 사진이면 null */
+    val credit: PhotoCreditResponse? = null,
 )
+
+data class PhotoCreditResponse(val authorName: String, val authorUrl: String, val pageUrl: String)
 
 data class BoardSummaryResponse(
     val boardId: String,
@@ -278,7 +282,15 @@ fun BoardView.toResponse(owner: BoardOwnerResponse? = null) = BoardResponse(
     editable = editable,
     createdAt = board.createdAt,
     items = products.map { it.toSummary() },
-    photos = photos.map { BoardPhotoResponse(it.analysisId, photoUrl(board.id, it.analysisId), it.addedAt) },
+    photos = photos.map { p ->
+        val credit = p.credit()
+        BoardPhotoResponse(
+            p.analysisId,
+            credit?.sourceUrl ?: photoUrl(board.id, p.analysisId),
+            p.addedAt,
+            credit?.let { PhotoCreditResponse(it.authorName, it.authorUrl, it.pageUrl) },
+        )
+    },
     owner = owner,
 )
 
@@ -292,6 +304,7 @@ fun BoardSummary.toResponse() = BoardSummaryResponse(
     pinCount = pinCount,
     photoCount = photoCount,
     // 추구미 보드는 내가 올린 사진이 대표, 없으면 담은 상품
-    coverImageUrl = coverPhotoId?.let { photoUrl(board.id, it) } ?: cover?.imageUrl,
+    coverImageUrl = coverPhotoId?.let { id -> board.photos().firstOrNull { it.analysisId == id }?.credit()?.sourceUrl ?: photoUrl(board.id, id) }
+        ?: cover?.imageUrl,
     createdAt = board.createdAt,
 )

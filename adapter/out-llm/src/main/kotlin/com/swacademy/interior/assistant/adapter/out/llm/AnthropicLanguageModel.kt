@@ -16,6 +16,7 @@ import org.springframework.http.client.SimpleClientHttpRequestFactory
 import org.springframework.stereotype.Component
 import org.springframework.web.client.RestClient
 import org.springframework.web.client.RestClientException
+import org.springframework.web.client.RestClientResponseException
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 import tools.jackson.module.kotlin.kotlinModule
@@ -28,12 +29,14 @@ import java.time.Duration
 @ConfigurationProperties(prefix = "interior.assistant")
 data class AssistantProperties(
     val apiKey: String = "",
+    /** 조직 키가 작업 공간 지정을 요구하면 (.env 의 ANTHROPIC_WORKSPACE_ID, interior-data 스크립트와 같은 방식) */
+    val workspaceId: String = "",
     val model: String = "claude-sonnet-5-5",
     val maxTokens: Int = 1_024,
     val baseUrl: String = "https://api.anthropic.com",
     val timeout: Duration = Duration.ofSeconds(60),
 ) {
-    override fun toString(): String = "AssistantProperties(model=$model, maxTokens=$maxTokens, baseUrl=$baseUrl, apiKey=${if (apiKey.isBlank()) "없음" else "있음"})"
+    override fun toString(): String = "AssistantProperties(model=$model, maxTokens=$maxTokens, baseUrl=$baseUrl, apiKey=${if (apiKey.isBlank()) "없음" else "있음"}, workspace=${if (workspaceId.isBlank()) "없음" else "있음"})"
 }
 
 @Configuration
@@ -76,11 +79,21 @@ class AnthropicLanguageModel(
                 .contentType(MediaType.APPLICATION_JSON)
                 .header("x-api-key", properties.apiKey)
                 .header("anthropic-version", API_VERSION)
+                .headers { if (properties.workspaceId.isNotBlank()) it.set("anthropic-workspace-id", properties.workspaceId) }
                 .body(json.writeValueAsString(body))
                 .retrieve()
                 .body(String::class.java) ?: throw LanguageModelException("빈 응답")
+        } catch (e: RestClientResponseException) {
+            // Anthropic 오류 본문은 {"error": {"type", "message"}} (키는 들어 있지 않다). 원인을 알 수 있게 종류·메시지를 남긴다
+            val error = runCatching { json.readTree(e.responseBodyAsString).path("error") }.getOrNull()
+            log.warn(
+                "Claude 호출 실패: HTTP {} {} - {}",
+                e.statusCode.value(),
+                error?.path("type")?.asString() ?: "",
+                error?.path("message")?.asString()?.take(300) ?: "",
+            )
+            throw LanguageModelException("언어 모델 호출 실패 (HTTP ${e.statusCode.value()})", e)
         } catch (e: RestClientException) {
-            // 응답 본문에 키가 들어 있지 않지만, 혹시 몰라 상태·종류만 남긴다
             log.warn("Claude 호출 실패: {}", e.javaClass.simpleName)
             throw LanguageModelException("언어 모델 호출 실패", e)
         }

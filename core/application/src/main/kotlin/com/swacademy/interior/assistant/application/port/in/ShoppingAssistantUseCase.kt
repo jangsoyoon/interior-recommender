@@ -16,6 +16,10 @@ class AssistantCommand(
     val messages: List<ChatMessage>,
     /** 로그인 회원이면 추천순에 취향을 반영한다 */
     val memberId: String? = null,
+    /** 이 브라우저에서 마지막으로 본 내 방 분석 (있으면 내 방 기준으로 어울림을 본다) */
+    val analysisId: String? = null,
+    /** 이어 가는 대화 (로그인 회원이면 서버에 남는다). 비우면 새 대화 */
+    val conversationId: String? = null,
 )
 
 class AssistantReply(
@@ -23,6 +27,12 @@ class AssistantReply(
     val products: List<Product>,
     /** 이번 답을 만들며 부른 도구 이름 (화면에 "인기 순위를 살펴봤어요" 같은 흔적을 보여 준다) */
     val usedTools: List<String>,
+    /** 도우미가 되물을 때 누를 수 있는 선택지 (예: 모던 · 원목 내추럴 · 빈티지). 없으면 빈 목록 */
+    val choices: List<String> = emptyList(),
+    /** 상품 ID → 카드에 붙일 한 줄 이유 */
+    val notes: Map<String, String> = emptyMap(),
+    /** 이 답이 저장된 대화 (로그인 회원만, 아니면 null) */
+    val conversationId: String? = null,
 )
 
 sealed class AssistantException(message: String) : RuntimeException(message) {

@@ -9,6 +9,13 @@ import com.swacademy.interior.assistant.application.port.out.LlmBlock
 import com.swacademy.interior.assistant.application.port.out.LlmMessage
 import com.swacademy.interior.assistant.application.port.out.LlmResponse
 import com.swacademy.interior.assistant.application.port.out.ToolSpec
+import com.swacademy.interior.assistant.application.port.`in`.ConversationHistoryUseCase
+import com.swacademy.interior.assistant.application.port.`in`.ConversationNotFound
+import com.swacademy.interior.assistant.application.port.out.AssistantConversationRepository
+import com.swacademy.interior.assistant.application.service.CatalogToolbox
+import com.swacademy.interior.assistant.application.service.ConversationHistoryService
+import com.swacademy.interior.assistant.domain.AssistantConversation
+import com.swacademy.interior.recommendation.application.fake.FakeProductRepository
 import com.swacademy.interior.assistant.application.service.ShoppingAssistantService
 import com.swacademy.interior.assistant.domain.ChatMessage
 import com.swacademy.interior.assistant.domain.ChatRole
@@ -54,7 +61,21 @@ class ShoppingAssistantUseCaseTest {
         }
     }
 
-    private fun assistant(model: LanguageModelPort): ShoppingAssistantUseCase = ShoppingAssistantService(model, catalog, compatible, trending)
+    private val conversations = Conversations()
+
+    private fun assistant(model: LanguageModelPort): ShoppingAssistantUseCase =
+        ShoppingAssistantService(model, CatalogToolbox(catalog, compatible, trending), conversations)
+
+    private class Conversations : AssistantConversationRepository {
+        val store = mutableMapOf<String, AssistantConversation>()
+        override fun save(conversation: AssistantConversation) = conversation.also { store[it.id] = it }
+        override fun findById(conversationId: String) = store[conversationId]
+        override fun findTop30ByMemberIdOrderByUpdatedAtDesc(memberId: String) =
+            store.values.filter { it.memberId == memberId }.sortedByDescending { it.updatedAt }.take(30)
+        override fun delete(conversation: AssistantConversation) {
+            store.remove(conversation.id)
+        }
+    }
     private fun ask(text: String) = AssistantCommand(listOf(ChatMessage(ChatRole.USER, text)))
 
     @Test
@@ -88,6 +109,45 @@ class ShoppingAssistantUseCaseTest {
         assertThat((model.seen[1].last().blocks.single() as LlmBlock.ToolResult).isError).isTrue()
         assertThat(searches.single().categories).isEmpty()
         assertThat(reply.products.map { it.id.value }).containsExactly("C1")
+    }
+
+    @Test
+    fun `막연한 요청이면 되묻고 선택지를 준다`() {
+        val model = ScriptedModel(
+            LlmResponse(listOf(LlmBlock.ToolCall("t1", "ask_user", mapOf("question" to "어떤 스타일을 원하세요?", "options" to listOf("모던", "원목 내추럴", "", "상관없어요"))))),
+        )
+
+        val reply = assistant(model).chat(ask("러그 추천해줘"))
+
+        assertThat(reply.text).isEqualTo("어떤 스타일을 원하세요?")
+        assertThat(reply.choices).containsExactly("모던", "원목 내추럴", "상관없어요")
+        assertThat(reply.products).isEmpty()
+    }
+
+    @Test
+    fun `로그인 회원의 대화는 남고 이어 가면 같은 대화에 쌓이며, 남의 대화는 볼 수 없다`() {
+        val model = ScriptedModel(
+            LlmResponse(listOf(LlmBlock.Text("안녕하세요!"))),
+            LlmResponse(listOf(LlmBlock.Text("다시 안녕하세요!"))),
+        )
+        val chat = assistant(model)
+        val history: ConversationHistoryUseCase = ConversationHistoryService(conversations, FakeProductRepository())
+
+        val first = chat.chat(AssistantCommand(listOf(ChatMessage(ChatRole.USER, "안녕")), memberId = "m1"))
+        val second = chat.chat(AssistantCommand(listOf(ChatMessage(ChatRole.USER, "또 안녕")), memberId = "m1", conversationId = first.conversationId))
+
+        assertThat(second.conversationId).isEqualTo(first.conversationId)
+        assertThat(history.conversations("m1").single().title).isEqualTo("안녕")
+        assertThat(history.conversation("m1", first.conversationId!!).conversation.turns()).hasSize(4)
+        assertThatThrownBy { history.conversation("other", first.conversationId!!) }.isInstanceOf(ConversationNotFound::class.java)
+    }
+
+    @Test
+    fun `로그인하지 않으면 대화를 남기지 않는다`() {
+        val reply = assistant(ScriptedModel(LlmResponse(listOf(LlmBlock.Text("안녕하세요!"))))).chat(ask("안녕"))
+
+        assertThat(reply.conversationId).isNull()
+        assertThat(conversations.store).isEmpty()
     }
 
     @Test

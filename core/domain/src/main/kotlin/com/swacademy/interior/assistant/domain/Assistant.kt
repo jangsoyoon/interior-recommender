@@ -32,12 +32,40 @@ object AssistantPolicy {
  */
 object ProductMentions {
     private val MARK = Regex("""\[\[([A-Za-z0-9_-]{1,32})]]""")
+    /** 상품 줄: "[[ID]] 한 줄 이유" (앞에 -·• 가 있어도 된다) */
+    private val ITEM_LINE = Regex("""^\s*[-•*]?\s*\[\[([A-Za-z0-9_-]{1,32})]]\s*[-:·]?\s*(.*)$""")
 
+    /**
+     * 답을 요약 글과 상품별 한 줄 이유로 나눈다. "[[ID]] 이유" 줄은 카드의 이유가 되고, 나머지 줄이 요약 글이 된다.
+     * 문장 안에 섞인 [[ID]] 도 상품으로 인정하고 표시만 지운다
+     */
     fun extract(text: String, known: Set<String>): Mentioned {
-        val ids = MARK.findAll(text).map { it.groupValues[1] }.filter { it in known }.distinct().take(AssistantPolicy.MAX_PRODUCTS).toList()
-        val cleaned = text.replace(MARK, "").replace(Regex("""[ \t]{2,}"""), " ").replace(Regex(""" +([.,!?)])"""), "$1").trim()
-        return Mentioned(cleaned, ids)
+        val notes = linkedMapOf<String, String>()
+        val rest = mutableListOf<String>()
+        for (line in text.lines()) {
+            val m = ITEM_LINE.matchEntire(line)
+            if (m != null && m.groupValues[1] in known) notes.putIfAbsent(m.groupValues[1], clean(m.groupValues[2]))
+            else rest += line
+        }
+        val body = rest.joinToString("\n")
+        val inline = MARK.findAll(body).map { it.groupValues[1] }.filter { it in known }
+        val ids = (notes.keys.asSequence() + inline).distinct().take(AssistantPolicy.MAX_PRODUCTS).toList()
+        val cleaned = clean(body).replace(Regex("""\n{3,}"""), "\n\n").trim()
+        return Mentioned(cleaned, ids, notes.filterKeys { it in ids }.filterValues { it.isNotBlank() })
     }
+
+    private fun clean(text: String) =
+        text.replace(MARK, "").replace(Regex("""[ \t]{2,}"""), " ").replace(Regex(""" +([.,!?)])"""), "$1").trim()
 }
 
-class Mentioned(val text: String, val productIds: List<String>)
+/** @param notes 상품 ID → 카드에 붙일 한 줄 이유 */
+class Mentioned(val text: String, val productIds: List<String>, val notes: Map<String, String> = emptyMap())
+
+/** 되묻기 선택지: 빈 것·긴 것은 빼고 최대 4개 */
+object Choices {
+    const val MAX = 4
+    const val MAX_CHARS = 24
+
+    fun of(raw: List<String>): List<String> =
+        raw.map { it.trim() }.filter { it.isNotEmpty() && it.length <= MAX_CHARS }.distinct().take(MAX)
+}

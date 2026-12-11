@@ -9,6 +9,8 @@ import com.swacademy.interior.recommendation.domain.RecommendationException
 import com.swacademy.interior.shopping.domain.CartException
 import com.swacademy.interior.shopping.domain.OrderException
 import com.swacademy.interior.assistant.application.port.`in`.AssistantException
+import com.swacademy.interior.curation.application.port.`in`.CurationException
+import com.swacademy.interior.assistant.application.port.`in`.ConversationNotFound
 import com.swacademy.interior.shopping.domain.ReviewException
 import org.slf4j.LoggerFactory
 import org.springframework.http.ProblemDetail
@@ -74,6 +76,14 @@ class GlobalExceptionHandler {
     fun handleAssistant(e: AssistantException): ProblemDetail = when (e) {
         is AssistantException.Unavailable -> problem(ErrorCode.ASSISTANT_UNAVAILABLE, e.message)
         is AssistantException.Failed -> problem(ErrorCode.ASSISTANT_FAILED, e.message)
+    }
+
+    @ExceptionHandler(ConversationNotFound::class)
+    fun handleConversation(e: ConversationNotFound): ProblemDetail = problem(ErrorCode.CONVERSATION_NOT_FOUND, e.message)
+
+    @ExceptionHandler(CurationException::class)
+    fun handleCuration(e: CurationException): ProblemDetail = when (e) {
+        is CurationException.NotFound -> problem(ErrorCode.LOOK_NOT_FOUND, e.message)
     }
 
     @ExceptionHandler(OrderException::class)

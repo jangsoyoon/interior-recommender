@@ -80,12 +80,15 @@ class Board private constructor(
         require(photos.size < MAX_PHOTOS) { "보드 하나에는 사진을 ${MAX_PHOTOS}장까지 올릴 수 있습니다" }
     }
 
-    /** 추구미 사진을 붙인다. 같은 분석은 한 번만 */
-    fun addPhoto(analysisId: String, at: Instant = Instant.now()): Boolean {
+    /**
+     * 추구미 사진을 붙인다. 같은 분석은 한 번만.
+     * @param credit 외부 사진(Unsplash 등)이면 원본 주소·작가. 화면은 서버 파일 대신 원본 주소로 보여 주고 작가를 밝힌다
+     */
+    fun addPhoto(analysisId: String, at: Instant = Instant.now(), credit: PhotoCredit? = null): Boolean {
         require(analysisId.isNotBlank()) { "분석 번호가 비어 있습니다" }
         checkPhotoSlot()
         if (hasPhoto(analysisId)) return false
-        photos += BoardPhoto(analysisId, at)
+        photos += BoardPhoto(analysisId, at, credit?.sourceUrl, credit?.authorName, credit?.authorUrl, credit?.pageUrl)
         return true
     }
 
@@ -155,7 +158,7 @@ class BoardPin(
     override fun hashCode(): Int = itemId.hashCode()
 }
 
-/** 추구미 보드에 올린 사진 하나 (사진 파일·분석은 공간 분석이 가진다) */
+/** 추구미 보드에 올린 사진 하나 (사진 파일·분석은 공간 분석이 가진다). 외부 사진이면 원본 주소와 작가를 함께 */
 @Embeddable
 class BoardPhoto(
     @Column(name = "analysis_id", nullable = false)
@@ -163,9 +166,35 @@ class BoardPhoto(
 
     @Column(name = "added_at", nullable = false)
     val addedAt: Instant,
+
+    @Column(name = "source_url")
+    val sourceUrl: String? = null,
+
+    @Column(name = "author_name")
+    val authorName: String? = null,
+
+    @Column(name = "author_url")
+    val authorUrl: String? = null,
+
+    @Column(name = "page_url")
+    val pageUrl: String? = null,
 ) {
+    fun credit(): PhotoCredit? =
+        if (sourceUrl != null && authorName != null && authorUrl != null && pageUrl != null) PhotoCredit(sourceUrl, authorName, authorUrl, pageUrl) else null
+
     override fun equals(other: Any?): Boolean = other is BoardPhoto && other.analysisId == analysisId
     override fun hashCode(): Int = analysisId.hashCode()
+}
+
+/**
+ * 외부 사진의 출처 (Unsplash 가이드라인: 원본 주소로 보여 주고 작가·Unsplash 를 밝힌다).
+ * @param sourceUrl 화면에 쓰는 원본 이미지 주소 @param pageUrl 사진 페이지 (Unsplash 링크)
+ */
+data class PhotoCredit(val sourceUrl: String, val authorName: String, val authorUrl: String, val pageUrl: String) {
+    init {
+        listOf(sourceUrl, authorUrl, pageUrl).forEach { require(it.startsWith("https://")) { "출처 주소는 https 여야 합니다" } }
+        require(authorName.isNotBlank() && authorName.length <= 100) { "작가 이름은 1~100자여야 합니다" }
+    }
 }
 
 /** 보드 제목: 앞뒤 공백 없이 1~40자 */

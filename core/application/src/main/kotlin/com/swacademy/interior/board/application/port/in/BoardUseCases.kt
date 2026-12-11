@@ -3,6 +3,7 @@ package com.swacademy.interior.board.application.port.`in`
 import com.swacademy.interior.analysis.application.port.`in`.PhotoUpload
 import com.swacademy.interior.analysis.application.port.out.StoredPhoto
 import com.swacademy.interior.analysis.domain.RoomAnalysis
+import com.swacademy.interior.board.domain.PhotoCredit
 import com.swacademy.interior.analysis.domain.RoomFurniture
 import com.swacademy.interior.board.domain.Board
 import com.swacademy.interior.board.domain.BoardPhoto
@@ -78,6 +79,8 @@ class AddInspirationPhotoCommand(
     val memberId: String,
     val boardId: String,
     val photo: PhotoUpload,
+    /** 외부 사진이면 출처 (시드 보드의 Unsplash 사진). 화면은 원본 주소로 보여 준다 */
+    val credit: PhotoCredit? = null,
 )
 
 /** 보드 보기. 비공개 보드는 주인만 */
