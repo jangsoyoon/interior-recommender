@@ -3,6 +3,7 @@ package com.swacademy.interior.recommendation.application.fake
 import com.swacademy.interior.recommendation.domain.Audience
 import com.swacademy.interior.recommendation.domain.Category
 import com.swacademy.interior.recommendation.domain.Color
+import com.swacademy.interior.recommendation.domain.Price
 import com.swacademy.interior.recommendation.domain.PriceTier
 import com.swacademy.interior.recommendation.domain.Product
 import com.swacademy.interior.recommendation.domain.ProductAttributes
@@ -25,6 +26,7 @@ fun product(
     scope: String? = null,
     priceTier: PriceTier? = null,
     audience: Audience = Audience.ADULT,
+    priceKrw: Int? = null,
 ) = Product(
     id = ProductId(id),
     name = "product-$id",
@@ -33,4 +35,5 @@ fun product(
     reviewCount = reviewCount,
     scope = scope,
     audience = audience,
+    price = priceKrw?.let { Price(it) },
 )

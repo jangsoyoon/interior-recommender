@@ -217,4 +217,17 @@ class SpikeTasteAdapterTest {
         assertThat(similar.first().second).isCloseTo(3 / Math.sqrt(10.0), within(1e-6))
         assertThat(adapter.similarReviewers(ReviewerModel.ROOM, "U1", 2)).isEmpty()
     }
+
+    @Test
+    fun `학습된 사용자 벡터로 그 모델 안의 후보만 매긴다`() {
+        val adapter = adapter(withUsers(dining(), mapOf("U1" to (1f to 2f)), "interior_dining_v3"), room())
+
+        val scores = adapter.userScores(ReviewerModel.DINING, "U1", ids("A", "B", "BED1", "NOPE"))
+
+        // A(2,0)=2, B(0,4)=8, 방 상품 BED1 은 다른 모델이라 빠진다
+        assertThat(scores.scores).containsOnlyKeys(ProductId("A"), ProductId("B"))
+        assertThat(scores.scores[ProductId("B")]).isCloseTo(8.0, within(1e-6))
+        assertThat(scores.modelVersions).containsExactly("d1")
+        assertThat(adapter.userScores(ReviewerModel.ROOM, "U1", ids("BED1")).isEmpty()).isTrue()
+    }
 }

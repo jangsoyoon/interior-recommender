@@ -1,5 +1,7 @@
 package com.swacademy.interior.recommendation.adapter.out.persistence
 
+import com.swacademy.interior.recommendation.domain.ReviewSort
+import com.swacademy.interior.recommendation.application.port.out.ProductReviewQueryPort
 import com.swacademy.interior.recommendation.application.port.out.ComplementCategoryRepository
 import com.swacademy.interior.recommendation.application.port.out.ProductRepository
 import com.swacademy.interior.recommendation.domain.Category
@@ -140,6 +142,32 @@ class CatalogPersistenceIntegrationTest {
         assertThat(sofa.attributes.brand).isEqualTo("뉴퍼스")
     }
 
+    @Autowired lateinit var reviews: ProductReviewQueryPort
+
+    @Test
+    fun `상품 리뷰를 적재하고 요약과 정렬된 목록을 돌려준다 (본문의 쉼표·줄바꿈 그대로)`() {
+        val summary = reviews.summaryOf(ProductId("T1"))
+
+        assertThat(summary.count).isEqualTo(3)
+        assertThat(summary.average).isEqualTo(3.5)
+        assertThat(summary.distribution).containsEntry(5, 1).containsEntry(2, 1).containsEntry(1, 0)
+        assertThat(reviews.page(ProductId("T1"), ReviewSort.RECENT, 10, 0).map { it.reviewerId }).containsExactly("U2", "U3", "U1")
+        assertThat(reviews.page(ProductId("T1"), ReviewSort.RATING_HIGH, 10, 0).map { it.reviewerId }).containsExactly("U1", "U2", "U3")
+        assertThat(reviews.page(ProductId("T1"), ReviewSort.RECENT, 1, 2).single().body).isEqualTo("Great table, sturdy\r\nand pretty")
+        assertThat(reviews.summaryOf(ProductId("NOPE")).count).isZero()
+    }
+
+    @Test
+    fun `리뷰 파일 줄 수와 테이블이 같으면 다시 적재하지 않는다`() {
+        jdbc.update("update product_review set title = 'kept' where reviewer_id = 'U2'")
+
+        reviewSeeder.run(DefaultApplicationArguments())
+
+        assertThat(jdbc.queryForObject("select title from product_review where reviewer_id = 'U2'", String::class.java)).isEqualTo("kept")
+    }
+
+    @Autowired lateinit var reviewSeeder: ProductReviewSeeder
+
     @Test
     fun `기준 품목 목록을 돌려준다`() {
         assertThat(complements.anchorCategories()).containsExactly(Category("Tables"))
@@ -162,6 +190,15 @@ class CatalogPersistenceIntegrationTest {
                 item_id,name,title,category,scope,image_url,review_count,average_rating,rating_number,recommendable,audience,styles,finishes,color_names,color_bases,materials,price_tier,brand,attributes,price_usd,price_krw,price_estimated
                 KR26424631,3인용 소파 NF21-SF03 (1800×509×700mm),뉴퍼스 3인용 소파 NF21-SF03 (1800×509×700mm),Sofas,living_room_furniture,https://shop.g2b.go.kr/x.jpg,0,,,false,ADULT,,,,,,MID_RANGE,뉴퍼스,{},,600000,false
                 """.trimIndent() + "\n",
+            )
+            Files.createDirectories(dir.resolve("reviews"))
+            Files.writeString(
+                dir.resolve("reviews/product_reviews.csv"),
+                "item_id,user_id,rating,title,body,reviewed_at\r\n" +
+                    "T1,U1,5.0,Love it,\"Great table, sturdy\r\nand pretty\",1600000000\r\n" +
+                    "T1,U2,2.0,Meh,Wobbly,1700000000\r\n" +
+                    "T1,U3,,No stars,Just ok,1650000000\r\n" +
+                    "C1,U1,4.0,Nice,Comfy,1600000000\r\n",
             )
             Files.writeString(
                 dir.resolve("complements.csv"),

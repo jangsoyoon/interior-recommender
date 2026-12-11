@@ -7,6 +7,7 @@ import com.swacademy.interior.recommendation.application.port.out.ImageSimilarit
 import com.swacademy.interior.recommendation.application.port.out.MemberLikesPort
 import com.swacademy.interior.recommendation.application.port.out.PersonalTastePort
 import com.swacademy.interior.recommendation.application.port.out.ProductRepository
+import com.swacademy.interior.recommendation.application.port.out.ReviewerAccountRepository
 import com.swacademy.interior.recommendation.application.port.out.RoomContextPort
 import com.swacademy.interior.recommendation.domain.AudiencePolicy
 import com.swacademy.interior.recommendation.domain.Category
@@ -34,9 +35,11 @@ class RecommendCompatibleItemsService(
     private val scoringStrategy: ScoringStrategy,
     memberLikes: MemberLikesPort,
     private val personalTaste: PersonalTastePort,
+    /** 시연 회원(학습 데이터 리뷰어)이면 학습된 사용자 벡터로 순서를 다듬는다. 없으면 담은 상품만 */
+    reviewerAccounts: ReviewerAccountRepository? = null,
 ) : RecommendCompatibleItemsUseCase {
 
-    private val tasteReorder = TasteReorder(memberLikes, personalTaste)
+    private val tasteReorder = TasteReorder(memberLikes, personalTaste, reviewerAccounts)
 
     override fun recommend(command: RecommendCommand): Recommendation {
         val anchor = productRepository.findById(command.anchorId)

@@ -6,9 +6,11 @@ import com.swacademy.interior.recommendation.application.port.`in`.ExportDayQuer
 import com.swacademy.interior.recommendation.application.port.`in`.ExportInteractionsUseCase
 import com.swacademy.interior.recommendation.application.port.`in`.RecordInteractionsUseCase
 import com.swacademy.interior.recommendation.application.port.`in`.SearchProductsQuery
+import com.swacademy.interior.recommendation.domain.CatalogSort
 import com.swacademy.interior.recommendation.domain.Category
 import com.swacademy.interior.recommendation.domain.InteractionEvent
 import com.swacademy.interior.recommendation.domain.InteractionType
+import com.swacademy.interior.recommendation.domain.PriceRange
 import com.swacademy.interior.recommendation.domain.Product
 import com.swacademy.interior.recommendation.domain.ProductId
 import jakarta.validation.Valid
@@ -43,10 +45,31 @@ class CatalogController(
         @RequestParam(required = false) categories: String?,
         @RequestParam(defaultValue = "20") limit: Int,
         @RequestParam(defaultValue = "0") offset: Int,
+        /** recommended(기본, 로그인 회원 취향) / popular / price_asc / price_desc */
+        @RequestParam(required = false) sort: String?,
+        /** 가격대 (원, 양 끝 포함) */
+        @RequestParam(required = false) minPrice: Long?,
+        @RequestParam(required = false) maxPrice: Long?,
+        /** 브랜드 페이지 (?brand=Zinus) */
+        @RequestParam(required = false) brand: String?,
+        /** 태그 페이지 (?tag=Contemporary): 스타일·마감·색상·소재 */
+        @RequestParam(required = false) tag: String?,
+        @AuthenticationPrincipal principal: MemberPrincipal?,
     ): List<ProductSummaryResponse> {
         val picked = (listOfNotNull(category) + categories.orEmpty().split("|"))
             .map { it.trim() }.filter { it.isNotEmpty() }.map(::Category).toSet()
-        return browseCatalog.search(SearchProductsQuery(query, picked, limit, offset)).map { it.toSummary() }
+        val search = SearchProductsQuery(
+            keyword = query,
+            categories = picked,
+            limit = limit,
+            offset = offset,
+            price = PriceRange(minPrice, maxPrice),
+            sort = CatalogSort.of(sort),
+            memberId = principal?.memberId,
+            brand = brand,
+            tag = tag,
+        )
+        return browseCatalog.search(search).map { it.toSummary() }
     }
 
     /** 상품 상세 화면 */

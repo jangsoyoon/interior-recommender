@@ -25,6 +25,10 @@ data class ProductAttributes(
     private val baseColors: Set<String>
         get() = colors.map { it.base }.toSet()
 
+    /** 태그 페이지: 스타일·마감·색상(세부·큰 색)·소재 중 하나라도 이 이름이면 (대소문자 무시) */
+    fun hasTag(tag: String): Boolean =
+        (styles + finishes + materials + colors.map { it.name } + baseColors).any { it.equals(tag, ignoreCase = true) }
+
     fun sharedStyles(other: ProductAttributes): Set<String> = styles intersect other.styles
     fun sharedFinishes(other: ProductAttributes): Set<String> = finishes intersect other.finishes
     fun sharedMaterials(other: ProductAttributes): Set<String> = materials intersect other.materials

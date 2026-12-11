@@ -2,6 +2,7 @@ package com.swacademy.interior.recommendation.application.port.out
 
 import com.swacademy.interior.recommendation.domain.PairModelKind
 import com.swacademy.interior.recommendation.domain.ProductId
+import com.swacademy.interior.recommendation.domain.ReviewerModel
 
 /**
  * 학습 모델(SPiKE)로 매긴 회원 취향 점수.
@@ -29,6 +30,12 @@ interface PersonalTastePort {
      * 기준 상품이 어느 모델에도 없으면 NONE.
      */
     fun pairScores(anchorId: ProductId, candidateIds: List<ProductId>): TasteScores
+
+    /**
+     * 학습 모델에 있는 사용자(시연 회원의 리뷰어)의 사용자 벡터로 후보를 매긴다: "사용자 벡터 · 상품 벡터".
+     * 그 사용자가 있는 모델의 상품만 점수가 나온다 (다른 모델 상품은 빠진다). 없으면 NONE
+     */
+    fun userScores(model: ReviewerModel, userId: String, candidateIds: List<ProductId>): TasteScores = TasteScores.NONE
 }
 
 /**

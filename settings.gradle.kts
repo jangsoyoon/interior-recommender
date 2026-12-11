@@ -13,5 +13,6 @@ include(
     ":adapter:out-mail",
     ":adapter:out-security",
     ":adapter:out-oauth",
+    ":adapter:out-llm",
     ":bootstrap",
 )

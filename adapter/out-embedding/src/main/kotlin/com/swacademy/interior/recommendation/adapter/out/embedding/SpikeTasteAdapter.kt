@@ -157,6 +157,15 @@ class SpikeTasteAdapter(
             .toList()
     }
 
+    /** 학습된 사용자 벡터 · 후보 상품 벡터 (그 사용자가 있는 모델 안의 후보만) */
+    override fun userScores(model: ReviewerModel, userId: String, candidateIds: List<ProductId>): TasteScores {
+        val key = ProductId(userId)
+        val found = modelWithUser(model, key) ?: return TasteScores.NONE
+        val vector = found.users!!.vectorAt(found.users.rowOf(key)!!)
+        val scores = candidateIds.mapNotNull { id -> found.store.rowOf(id)?.let { id to found.store.dotWith(vector, it) } }.toMap()
+        return if (scores.isEmpty()) TasteScores.NONE else TasteScores(scores, setOf(found.version))
+    }
+
     /** manifest 의 dataset 이름(interior_dining_v3, interior_room_v4b_mu3…)으로 다이닝·방 모델을 가른다 */
     private fun modelWithUser(model: ReviewerModel, key: ProductId): Model? =
         models.firstOrNull { m -> m.users?.rowOf(key) != null && m.dataset.contains(model.name.lowercase()) }

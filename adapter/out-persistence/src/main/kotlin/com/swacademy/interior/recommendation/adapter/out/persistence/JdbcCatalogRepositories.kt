@@ -4,6 +4,8 @@ import com.swacademy.interior.recommendation.application.port.out.ComplementCate
 import com.swacademy.interior.recommendation.application.port.out.ProductRepository
 import com.swacademy.interior.recommendation.domain.Audience
 import com.swacademy.interior.recommendation.domain.Category
+import com.swacademy.interior.recommendation.domain.PriceRange
+import com.swacademy.interior.recommendation.domain.CatalogSort
 import com.swacademy.interior.recommendation.domain.Color
 import com.swacademy.interior.recommendation.domain.Price
 import com.swacademy.interior.recommendation.domain.PriceTier
@@ -42,23 +44,44 @@ class JdbcProductRepository(
             .list()
 
     /** 조건이 있을 때만 WHERE에 넣는다 (null 파라미터는 PostgreSQL이 타입을 못 정해 에러가 나기 때문) */
-    override fun searchByKeyword(keyword: String?, categories: Collection<Category>, limit: Int, offset: Int): List<Product> {
+    override fun searchByKeyword(
+        keyword: String?,
+        categories: Collection<Category>,
+        limit: Int,
+        offset: Int,
+        price: PriceRange,
+        order: CatalogSort,
+        brand: String?,
+        tag: String?,
+    ): List<Product> {
         val conditions = buildList {
+            if (brand != null) add("lower(brand) = lower(:brand)")
+            if (tag != null) {
+                add("exists (select 1 from unnest(styles || finishes || materials || color_names || color_bases) t where lower(t) = lower(:tag))")
+            }
             if (categories.isNotEmpty()) add("category in (:categories)")
             if (keyword != null) add("name ilike :pattern")
+            if (price.min != null) add("price_krw >= :minPrice")
+            if (price.max != null) add("price_krw <= :maxPrice")
         }
         val where = if (conditions.isEmpty()) "" else "where " + conditions.joinToString(" and ")
         // 인기도 = Product.popularity() 와 같은 기준 (아마존 평점 수와 리뷰 수 중 큰 값)
-        var spec = jdbc.sql(
-            "select * from product $where " +
-                // item_id: 인기가 같은 상품의 순서를 고정해야 쪽을 넘겨도 겹치거나 빠지지 않는다
-                "order by recommendable desc, greatest(coalesce(rating_number, 0), review_count) desc, item_id " +
-                "limit :limit offset :offset"
-        )
+        // item_id: 같은 값끼리 순서를 고정해야 쪽을 넘겨도 겹치거나 빠지지 않는다
+        val popular = "recommendable desc, greatest(coalesce(rating_number, 0), review_count) desc, item_id"
+        val orderBy = when (order) {
+            CatalogSort.PRICE_ASC -> "price_krw asc nulls last, item_id"
+            CatalogSort.PRICE_DESC -> "price_krw desc nulls last, item_id"
+            CatalogSort.POPULAR, CatalogSort.RECOMMENDED -> popular
+        }
+        var spec = jdbc.sql("select * from product $where order by $orderBy limit :limit offset :offset")
             .param("limit", limit)
             .param("offset", offset)
         if (categories.isNotEmpty()) spec = spec.param("categories", categories.map { it.name })
         if (keyword != null) spec = spec.param("pattern", "%${escapeLike(keyword)}%")
+        price.min?.let { spec = spec.param("minPrice", it) }
+        price.max?.let { spec = spec.param("maxPrice", it) }
+        if (brand != null) spec = spec.param("brand", brand)
+        if (tag != null) spec = spec.param("tag", tag)
         return spec.query(PRODUCT_MAPPER).list()
     }
 

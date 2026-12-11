@@ -11,6 +11,10 @@ import com.swacademy.interior.recommendation.application.port.`in`.FindSimilarCo
 import com.swacademy.interior.recommendation.application.port.`in`.FindSimilarProductsUseCase
 import com.swacademy.interior.recommendation.application.port.`in`.FindSimilarToProductUseCase
 import com.swacademy.interior.recommendation.application.port.`in`.SimilarToProductCommand
+import com.swacademy.interior.recommendation.domain.Price
+import com.swacademy.interior.recommendation.domain.Product
+import com.swacademy.interior.recommendation.domain.ProductAttributes
+import com.swacademy.interior.recommendation.domain.ProductId
 import com.swacademy.interior.recommendation.domain.RecommendationException
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import com.swacademy.interior.recommendation.application.service.FindSimilarProductsService
@@ -123,5 +127,24 @@ class FindSimilarProductsUseCaseTest {
     fun `없는 상품이면 ProductNotFound`() {
         assertThatThrownBy { similarToProduct.similarTo(SimilarToProductCommand("NOPE")) }
             .isInstanceOf(RecommendationException.ProductNotFound::class.java)
+    }
+
+    @Test
+    fun `사진 벡터도 속성도 없는 새 상품은 같은 품목에서 가격이 가까운 순으로 보여 준다`() {
+        fun bare(id: String, krw: Int?) = Product(
+            id = ProductId(id),
+            name = id,
+            category = TABLES,
+            attributes = ProductAttributes(),
+            reviewCount = 0,
+            price = krw?.let { Price(it) },
+        )
+        products.save(bare("KR0", 80_000), bare("KR1", 300_000), bare("KR2", 90_000), bare("KR3", 50_000), bare("KR4", null))
+
+        val result = similarToProduct.similarTo(SimilarToProductCommand("KR0", limit = 4))
+
+        // 8만원 기준 가격 비율: 9만(×1.13) → 5만(×0.63) → 30만(×3.75) → 가격 없음
+        assertThat(result.items.map { it.product.id.value }).containsExactly("KR2", "KR3", "KR1", "KR4")
+        assertThat(result.modelVersion).endsWith("+similar-price")
     }
 }

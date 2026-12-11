@@ -38,7 +38,7 @@ class CatalogSeeder(
         val configured = properties.dir?.takeIf { it.isNotBlank() } ?: return
         val dir = Path.of(configured)
         val (products, removed) = seedProducts(listOf(dir.resolve("products.csv")) + optional(dir.resolve(KOREAN_PRODUCTS)))
-        val complements = seedComplements(dir.resolve("complements.csv"))
+        val complements = seedComplements(listOf(dir.resolve("complements.csv")) + optional(dir.resolve(KOREAN_COMPLEMENTS)))
         log.info("카탈로그 적재 완료: 상품 {}개 (빠진 예전 상품 {}개 삭제), 품목 연결 {}건 ({})", products, removed, complements, dir)
     }
 
@@ -61,8 +61,18 @@ class CatalogSeeder(
         return records.size to removed
     }
 
-    private fun seedComplements(file: Path): Int {
-        val records = readCsv(file)
+    /**
+     * 품목 연결표. complements_kr.csv(조달청 새 품목, scripts/kr_complements.py)가 있으면 함께 넣는다.
+     * 같은 기준 품목이 두 파일에 다 있으면 앞 파일(아마존 연결표)을 쓴다
+     */
+    private fun seedComplements(files: List<Path>): Int {
+        val anchors = mutableSetOf<String>()
+        val records = files.flatMap { file ->
+            val rows = readCsv(file)
+            val fresh = rows.filter { it["anchor_category"] !in anchors }
+            anchors += rows.map { it["anchor_category"] }
+            fresh
+        }
         jdbcTemplate.update("delete from complement_category")
         jdbcTemplate.batchUpdate(
             "insert into complement_category (anchor_category, target_category, sort_order) values (?, ?, ?)",
@@ -119,6 +129,7 @@ class CatalogSeeder(
     companion object {
         private const val BATCH_SIZE = 500
         const val KOREAN_PRODUCTS = "products_kr.csv"
+        const val KOREAN_COMPLEMENTS = "complements_kr.csv"
 
         private val UPSERT_PRODUCT = """
             insert into product (item_id, name, title, category, scope, image_url, review_count,

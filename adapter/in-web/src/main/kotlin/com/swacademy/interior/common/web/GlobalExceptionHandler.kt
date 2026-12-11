@@ -7,6 +7,9 @@ import com.swacademy.interior.member.application.port.out.MailDeliveryFailed
 import com.swacademy.interior.member.domain.MemberException
 import com.swacademy.interior.recommendation.domain.RecommendationException
 import com.swacademy.interior.shopping.domain.CartException
+import com.swacademy.interior.shopping.domain.OrderException
+import com.swacademy.interior.assistant.application.port.`in`.AssistantException
+import com.swacademy.interior.shopping.domain.ReviewException
 import org.slf4j.LoggerFactory
 import org.springframework.http.ProblemDetail
 import org.springframework.web.bind.MethodArgumentNotValidException
@@ -65,6 +68,25 @@ class GlobalExceptionHandler {
         is AppLoginException.InvalidToken -> problem(ErrorCode.AUTH_INVALID_TOKEN, null)  // 제공자 응답 내용은 내려보내지 않는다
         is AppLoginException.ProviderDisabled -> problem(ErrorCode.AUTH_PROVIDER_DISABLED, e.message)
         is AppLoginException.RedirectNotAllowed -> problem(ErrorCode.AUTH_REDIRECT_NOT_ALLOWED, e.message)
+    }
+
+    @ExceptionHandler(AssistantException::class)
+    fun handleAssistant(e: AssistantException): ProblemDetail = when (e) {
+        is AssistantException.Unavailable -> problem(ErrorCode.ASSISTANT_UNAVAILABLE, e.message)
+        is AssistantException.Failed -> problem(ErrorCode.ASSISTANT_FAILED, e.message)
+    }
+
+    @ExceptionHandler(OrderException::class)
+    fun handleOrder(e: OrderException): ProblemDetail = when (e) {
+        is OrderException.EmptyOrder -> problem(ErrorCode.EMPTY_ORDER, e.message)
+        is OrderException.OrderNotFound -> problem(ErrorCode.ORDER_NOT_FOUND, e.message)
+        is OrderException.NotCancellable -> problem(ErrorCode.ORDER_NOT_CANCELLABLE, e.message)
+    }
+
+    @ExceptionHandler(ReviewException::class)
+    fun handleReview(e: ReviewException): ProblemDetail = when (e) {
+        is ReviewException.NotPurchased -> problem(ErrorCode.REVIEW_NOT_PURCHASED, e.message)
+        is ReviewException.ReviewNotFound -> problem(ErrorCode.REVIEW_NOT_FOUND, e.message)
     }
 
     @ExceptionHandler(CartException::class)

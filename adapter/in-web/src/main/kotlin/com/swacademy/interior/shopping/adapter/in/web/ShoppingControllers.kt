@@ -7,6 +7,10 @@ import com.swacademy.interior.shopping.application.port.`in`.AddToCartCommand
 import com.swacademy.interior.shopping.application.port.`in`.BookmarkUseCase
 import com.swacademy.interior.shopping.application.port.`in`.CartUseCase
 import com.swacademy.interior.shopping.application.port.`in`.CartView
+import com.swacademy.interior.shopping.application.port.`in`.RankChange
+import com.swacademy.interior.shopping.application.port.`in`.TrendingProduct
+import com.swacademy.interior.shopping.application.port.`in`.TrendingProductsUseCase
+import com.swacademy.interior.shopping.application.port.`in`.TrendingQuery
 import jakarta.validation.Valid
 import jakarta.validation.constraints.Max
 import jakarta.validation.constraints.Min
@@ -23,6 +27,7 @@ import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
+import java.time.Duration
 import java.time.Instant
 
 /** 내 장바구니 (로그인 필요: /api/v1/me 아래) */
@@ -80,6 +85,35 @@ class BookmarkController(
     companion object {
         private const val MAX_CHECK = 200
     }
+}
+
+/**
+ * 첫 화면 "지금 많이 담는 상품" (로그인 없이)
+ *  GET /api/v1/products/trending?limit=10&days=7 → [{ product, addedBy, change, steps }]
+ *   addedBy 0 = 인기(리뷰) 순으로 채운 상품, change = up/down/new/same (지난 7일 순위와 비교), steps = 오르내린 계단 수
+ */
+@RestController
+class TrendingController(
+    private val trending: TrendingProductsUseCase,
+) {
+    @GetMapping("/api/v1/products/trending")
+    fun trending(
+        @RequestParam(defaultValue = "12") limit: Int,
+        @RequestParam(defaultValue = "7") days: Long,
+    ): List<TrendingProductResponse> =
+        trending.trending(TrendingQuery(limit, Duration.ofDays(days)))
+            .map { it.toResponse() }
+}
+
+data class TrendingProductResponse(val product: ProductSummaryResponse, val addedBy: Int, val change: String, val steps: Int)
+
+private fun TrendingProduct.toResponse(): TrendingProductResponse {
+    val (change, steps) = when (val c = change) {
+        is RankChange.Moved -> (if (c.steps > 0) "up" else "down") to kotlin.math.abs(c.steps)
+        RankChange.New -> "new" to 0
+        RankChange.Same -> "same" to 0
+    }
+    return TrendingProductResponse(product.toSummary(), addedBy, change, steps)
 }
 
 data class AddToCartRequest(

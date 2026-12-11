@@ -43,6 +43,13 @@ enum class ErrorCode(val code: String, val status: HttpStatus, val title: String
 
     CART_ITEM_NOT_FOUND("SHP-404-001", HttpStatus.NOT_FOUND, "장바구니에 없는 상품입니다"),
     SHOPPING_PRODUCT_NOT_FOUND("SHP-404-002", HttpStatus.NOT_FOUND, "상품을 찾을 수 없습니다"),
+    REVIEW_NOT_FOUND("SHP-404-003", HttpStatus.NOT_FOUND, "쓴 리뷰가 없습니다"),
+    ORDER_NOT_FOUND("SHP-404-004", HttpStatus.NOT_FOUND, "주문을 찾을 수 없습니다"),
+    ASSISTANT_UNAVAILABLE("AST-503-001", HttpStatus.SERVICE_UNAVAILABLE, "쇼핑 도우미가 아직 켜져 있지 않아요"),
+    ASSISTANT_FAILED("AST-502-001", HttpStatus.BAD_GATEWAY, "도우미가 답하지 못했어요"),
+    EMPTY_ORDER("SHP-400-001", HttpStatus.BAD_REQUEST, "주문할 상품이 없습니다"),
+    ORDER_NOT_CANCELLABLE("SHP-409-001", HttpStatus.CONFLICT, "배송이 시작된 주문은 취소할 수 없어요"),
+    REVIEW_NOT_PURCHASED("SHP-403-001", HttpStatus.FORBIDDEN, "구매한 상품만 리뷰를 쓸 수 있어요"),
 
     BOARD_NOT_FOUND("BRD-404-001", HttpStatus.NOT_FOUND, "보드를 찾을 수 없습니다"),
     BOARD_PRODUCT_NOT_FOUND("BRD-404-002", HttpStatus.NOT_FOUND, "상품을 찾을 수 없습니다"),

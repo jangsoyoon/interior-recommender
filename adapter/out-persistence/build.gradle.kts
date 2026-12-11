@@ -14,7 +14,8 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-flyway")
     implementation("org.flywaydb:flyway-database-postgresql")
     implementation("org.apache.commons:commons-csv:1.14.0")
-    runtimeOnly("org.postgresql:postgresql")
+    // 상품 리뷰 41만 개를 COPY 로 빠르게 적재하려고 드라이버 API(PGConnection)를 직접 쓴다
+    implementation("org.postgresql:postgresql")
 
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.springframework.boot:spring-boot-testcontainers")

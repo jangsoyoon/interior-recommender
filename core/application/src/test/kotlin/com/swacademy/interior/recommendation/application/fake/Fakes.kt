@@ -1,5 +1,8 @@
 package com.swacademy.interior.recommendation.application.fake
 
+import com.swacademy.interior.recommendation.domain.ReviewerModel
+import com.swacademy.interior.recommendation.domain.PriceRange
+import com.swacademy.interior.recommendation.domain.CatalogSort
 import com.swacademy.interior.recommendation.application.port.out.ComplementCategoryRepository
 import com.swacademy.interior.recommendation.application.port.out.ImageSimilarityPort
 import com.swacademy.interior.recommendation.application.port.out.InteractionEventRepository
@@ -31,11 +34,29 @@ class FakeProductRepository : ProductRepository {
     override fun findRecommendableByCategory(category: Category): List<Product> =
         store.values.filter { it.belongsTo(category) }
 
-    override fun searchByKeyword(keyword: String?, categories: Collection<Category>, limit: Int, offset: Int): List<Product> =
+    override fun searchByKeyword(
+        keyword: String?,
+        categories: Collection<Category>,
+        limit: Int,
+        offset: Int,
+        price: PriceRange,
+        order: CatalogSort,
+        brand: String?,
+        tag: String?,
+    ): List<Product> =
         store.values
+            .filter { brand == null || it.attributes.brand.equals(brand, ignoreCase = true) }
+            .filter { tag == null || it.attributes.hasTag(tag) }
             .filter { categories.isEmpty() || it.category in categories }
             .filter { keyword == null || it.matchesKeyword(keyword) }
-            .sortedWith(compareByDescending<Product> { it.reviewCount }.thenBy { it.id.value })
+            .filter { price.contains(it.price?.krw?.toLong()) }
+            .sortedWith(
+                when (order) {
+                    CatalogSort.PRICE_ASC -> compareBy<Product, Int?>(nullsLast()) { it.price?.krw }.thenBy { it.id.value }
+                    CatalogSort.PRICE_DESC -> compareByDescending<Product, Int?>(nullsFirst()) { it.price?.krw }.thenBy { it.id.value }
+                    else -> compareByDescending<Product> { it.reviewCount }.thenBy { it.id.value }
+                }
+            )
             .drop(offset)
             .take(limit)
 }
@@ -119,6 +140,21 @@ class FakePersonalTastePort : PersonalTastePort {
     override fun pairScores(anchorId: ProductId, candidateIds: List<ProductId>): TasteScores {
         val v = version ?: return TasteScores.NONE
         val known = pairs[anchorId] ?: return TasteScores.NONE
+        val found = candidateIds.mapNotNull { id -> known[id]?.let { id to it } }.toMap()
+        return if (found.isEmpty()) TasteScores.NONE else TasteScores(found, setOf(v))
+    }
+
+    private val users = mutableMapOf<Pair<ReviewerModel, String>, Map<ProductId, Double>>()
+
+    /** 학습된 사용자(시연 회원의 리뷰어) 벡터 점수를 미리 정해 둔다 */
+    fun user(version: String, model: ReviewerModel, userId: String, scores: Map<Product, Double>) {
+        this.version = version
+        users[model to userId] = scores.mapKeys { it.key.id }
+    }
+
+    override fun userScores(model: ReviewerModel, userId: String, candidateIds: List<ProductId>): TasteScores {
+        val v = version ?: return TasteScores.NONE
+        val known = users[model to userId] ?: return TasteScores.NONE
         val found = candidateIds.mapNotNull { id -> known[id]?.let { id to it } }.toMap()
         return if (found.isEmpty()) TasteScores.NONE else TasteScores(found, setOf(v))
     }

@@ -43,16 +43,52 @@ class FindSimilarProductsService(
         return rank(piece, candidates, image, command.limit, "piece")
     }
 
-    /** 상품 사진끼리의 유사도 + 그 상품의 색·마감·소재. "+ 비슷한 상품"과 같은 순위 규칙을 쓴다 */
+    /**
+     * 상품 사진끼리의 유사도 + 그 상품의 색·마감·소재. "+ 비슷한 상품"과 같은 순위 규칙을 쓴다.
+     *
+     * 추천 후보(속성이 갖춰진 상품)가 모자라면 같은 품목의 나머지 상품으로 채운다 (상세 화면은 둘러보기라 넓게).
+     * 새로 들어온 상품(조달청 등)처럼 사진 벡터도 속성도 없어 비교할 근거가 없으면 가격이 가까운 순으로 보여 준다
+     */
     override fun similarTo(command: SimilarToProductCommand): SimilarProducts {
         val anchor = productRepository.findById(ProductId(command.itemId))
             ?: throw RecommendationException.ProductNotFound(ProductId(command.itemId))
         val a = anchor.attributes
         val piece = RoomPiece(anchor.category, a.colors.map { it.base }.toSet(), a.finishes, a.materials)
-        val candidates = candidatesIn(piece, command.roomFor).filter { it.id != anchor.id }
+        val recommendable = candidatesIn(piece, command.roomFor)
+        val candidates = (if (recommendable.size > command.limit) recommendable else recommendable + sameCategory(anchor, command.roomFor))
+            .distinctBy { it.id }
+            .filter { it.id != anchor.id }
         val image = imageSimilarityPort.similarities(anchor.id, candidates.map { it.id })
             .let(RankingPolicy::normalizeImageSimilarity)
+        val noSignal = image.isEmpty() && piece.colors.isEmpty() && piece.finishes.isEmpty() && piece.materials.isEmpty()
+        if (noSignal) return byPrice(anchor, piece, candidates, command.limit)
         return rank(piece, candidates, image, command.limit, "similar")
+    }
+
+    /** 추천 후보가 아닌 상품까지 같은 품목에서 (인기 순 앞쪽 FALLBACK_POOL 개) */
+    private fun sameCategory(anchor: Product, roomFor: Audience?): List<Product> =
+        productRepository.searchByKeyword(null, listOf(anchor.category), FALLBACK_POOL)
+            .filter { roomFor == null || AudiencePolicy.allows(roomFor, it) }
+
+    /** 비교할 근거가 가격뿐일 때: 기준 상품과 가격 비율이 가까운 순 (가격이 없으면 뒤로, 같으면 인기 순) */
+    private fun byPrice(anchor: Product, piece: RoomPiece, candidates: List<Product>, limit: Int): SimilarProducts {
+        val base = anchor.price?.krw?.toDouble()
+        val ordered = candidates.sortedWith(
+            compareBy<Product> { c ->
+                val p = c.price?.krw?.toDouble()
+                if (base == null || p == null || base <= 0 || p <= 0) Double.MAX_VALUE else kotlin.math.abs(kotlin.math.ln(p / base))
+            }.thenByDescending { it.popularity() }.thenBy { it.id.value }
+        )
+        val items = ordered.take(limit).map { RecommendedItem(it, scoringStrategy.scoreForPiece(it, piece, 0.0), false) }
+        return SimilarProducts(piece.category, items, "${scoringStrategy.version}+similar-price")
+    }
+
+    companion object {
+        /**
+         * 추천 후보가 모자랄 때 같은 품목에서 더 볼 상품 수. 조달청 상품은 인기 정보가 없어 앞쪽만 보면 사실상 아무거나라,
+         * 사진 벡터로 품목 전체를 비교하도록 넉넉히 둔다 (가장 큰 조달청 품목 책상이 약 4천 개)
+         */
+        const val FALLBACK_POOL = 4_000
     }
 
     private fun candidatesIn(piece: RoomPiece, roomFor: Audience?): List<Product> =
