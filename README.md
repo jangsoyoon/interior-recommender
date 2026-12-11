@@ -1,26 +1,62 @@
 # interior-api
 
-식사 공간 인테리어 어울림 추천 백엔드. 기준 상품(예: 식탁)을 고르면, 품목 연결표에 따라
-의자·벤치·매트·수저 등에서 어울리는 상품을 추천 이유와 함께 돌려준다.
+인테리어 추천 서비스의 백엔드 API. 기준 상품(예: 식탁)을 고르면 품목 연결표에 따라
+어울리는 상품을 추천 이유와 함께 돌려주고, 방·추구미 사진을 분석해 가구 세트를 짜 주며,
+보드·핀·팔로우, 장바구니·주문·결제, 리뷰, 쇼핑 도우미(Claude)까지 담당한다.
+
+함께 쓰는 저장소 (같은 상위 폴더에 둔다):
+
+| 저장소 | 역할 |
+|---|---|
+| `interior-api` (이 저장소) | Spring Boot API 서버 |
+| `interior-data` | 상품 카탈로그·CLIP 임베딩 파이프라인, 사진 분석 워커(`room_worker.py`) |
+| `interior-web` | Next.js 웹 |
 
 ## 모듈 구조 (헥사고날)
 
 ```
-core/domain           추천 규칙. Spring 의존 없음 (어울림 점수, 투톤 비율, 숨은 상품, 정규화)
-core/application      port.in(UseCase) / port.out(저장소·외부) / service(UseCase 구현)
-adapter/in-web        REST 컨트롤러, DTO, ProblemDetail 에러 응답
-adapter/out-persistence  PostgreSQL (상품 카탈로그, 품목 연결표)          ← 2단계
-adapter/out-embedding    CLIP 이미지 임베딩 유사도                     ← 2단계
-bootstrap             실행 모듈. 어댑터 조립, 설정, 빈 등록
+core/domain               도메인 규칙. Spring 의존 없음
+                          (recommendation, analysis, board, member, shopping, curation, guide, assistant)
+core/application          port.in(UseCase) / port.out(저장소·외부) / service(UseCase 구현)
+adapter/in-web            REST 컨트롤러, DTO, ProblemDetail 에러 응답, 로그인·세션·내부 API 보안
+adapter/out-persistence   PostgreSQL (JDBC 카탈로그 + JPA), Flyway 마이그레이션
+adapter/out-embedding     미리 계산한 CLIP 이미지 벡터로 유사도 계산
+adapter/out-storage       업로드 사진 저장 (EXIF 제거, WebP 읽기)
+adapter/out-queue         사진 분석 작업 큐 (Redis Streams, 파이썬 워커가 소비)
+adapter/out-mail          이메일 인증 코드 발송 (SMTP 없으면 로그로 출력)
+adapter/out-security      비밀번호·인증 코드 해시 (BCrypt)
+adapter/out-oauth         간편 로그인 제공자 호출 (카카오 연결 끊기)
+adapter/out-llm           쇼핑 도우미용 Claude Messages API (도구 사용)
+adapter/out-payment       토스페이먼츠 결제 승인·취소
+bootstrap                 실행 모듈. 어댑터 조립, 설정, 빈 등록
 ```
 
 의존 방향은 `bootstrap → adapter → application → domain` 하나뿐이고, Gradle 모듈로 나눠서
-반대 방향 의존은 컴파일 단계에서 막힌다.
+반대 방향 의존은 컴파일 단계에서 막힌다. 공통 빌드 설정은 `buildSrc`의 컨벤션 플러그인(`interior.*`)에 있다.
+
+기술 스택: Kotlin 2.4, Java 21(가상 스레드), Spring Boot 4 (Spring MVC, Jackson 3), PostgreSQL 16(pgvector 이미지),
+Redis 7, Flyway, Gradle 9.
+
+## 주요 API
+
+모두 `/api/v1` 아래에 있다. 워커·내보내기 스크립트 전용은 `/internal` (`INTERIOR_INTERNAL_TOKEN` 필요).
+
+| 영역 | 경로 |
+|---|---|
+| 상품·추천 | `/products`, `/products/{itemId}/similar`, `/recommendations`, `/products/trending`, `/homes`(첫 화면) |
+| 사진 분석 | `/room-analyses` (방·추구미 사진 업로드, 결과, 세트, 비슷한 가구) |
+| 보드·핀 | `/me/boards`, `/boards`(공개 보드), `/pins`, `/me/following/boards`, `/me/saved-photos` |
+| 내 공간 | `/me/spaces`, `/me/taste/compare` |
+| 회원·로그인 | `/auth`(이메일·카카오·구글), `/auth/web`, `/me`, `/me/login-methods`, `/members`, `/me/follows` |
+| 쇼핑 | `/me/cart`, `/me/orders`(토스 결제 승인·취소), `/me/bookmarks`, `/brands` |
+| 리뷰 | `/products/{itemId}/reviews`, `/me/product-reviews`, `/me/reviews`, `/reviewers`, `/me/reviewer-taste` |
+| 큐레이션 | `/looks` |
+| 쇼핑 도우미 | `/assistant/chat`, `/me/assistant/conversations` |
 
 ## 규칙
 
 - 도메인에는 `@Component`, `@Service`, `@Transactional` 같은 Spring 의존을 두지 않는다.
-  (JPA 어노테이션은 메타데이터로 허용: 2단계에서 도메인 엔티티와 JPA 엔티티를 통합)
+  (JPA 어노테이션은 메타데이터로 허용: 도메인 엔티티를 JPA 엔티티로 그대로 매핑)
 - setter 대신 의미 있는 메서드: `colorOverlapRatio()`, `sharesStyleWith()`, `belongsTo()`
 - 모든 `application.service`는 `port.in` UseCase를 구현한다.
 - `port.out` 저장소는 Spring Data `Repository<T, ID>` 마커만 확장한다 (CrudRepository/JpaRepository 금지).
@@ -40,23 +76,43 @@ bootstrap             실행 모듈. 어댑터 조립, 설정, 빈 등록
 | 서비스 | Service 인터페이스 + Impl | UseCase 인터페이스 + Service | 같은 발상, 이름이 사용자 의도를 드러냄 |
 | 유지한 것 | 에러 코드 중앙 관리, 로컬 compose, allOpen 설정, 다중 모듈 | 그대로 가져옴 | |
 
-## 실행 준비
+## 실행
 
-1. Gradle Wrapper 복사 (heavenly-api의 것을 그대로 쓰고 버전만 올림)
-   ```bash
-   cp -r ../../heavenly/heavenly-api/gradle/wrapper gradle/
-   cp ../../heavenly/heavenly-api/gradlew ../../heavenly/heavenly-api/gradlew.bat .
-   ./gradlew wrapper --gradle-version 8.14
-   ```
-2. 테스트 (1단계는 DB 없이 도메인·UseCase 테스트만)
-   ```bash
-   ./gradlew :core:domain:test :core:application:test
-   ```
-3. 애플리케이션 실행은 2단계(영속성·임베딩 어댑터 구현) 이후. `.env`에 `POSTGRES_PASSWORD`를 넣고 `docker compose up -d`.
+### 준비
 
-## 진행 단계
+1. JDK 21, Docker
+2. `.env.example`을 `.env`로 복사하고 값을 채운다 (`.env`는 커밋하지 않는다)
+   - 필수: `POSTGRES_PASSWORD`, `DB_PASSWORD` (같은 값)
+   - 카탈로그: `INTERIOR_SEED_DIR`, `INTERIOR_EMBEDDING_DIR` (interior-data 파이프라인 결과 폴더)
+   - 선택: `ANTHROPIC_API_KEY`(쇼핑 도우미), `TOSS_SECRET_KEY`(결제), `INTERIOR_KAKAO_*`·`INTERIOR_GOOGLE_CLIENT_IDS`(간편 로그인),
+     `INTERIOR_MAIL_*`(SMTP), `INTERIOR_INTERNAL_TOKEN`(워커용 내부 API)
+   - 선택 값이 비어 있으면 해당 기능만 꺼진 상태로 뜬다. 전체 목록은 `bootstrap/src/main/resources/application.yml`
 
-1. 도메인 + 점수 계산 + UseCase, Fake 포트로 테스트 ← 지금
-2. 영속성 어댑터(v2 지식그래프 적재), 임베딩 어댑터
-3. 웹 어댑터로 추천 API 연결
-4. 사진 분석 API, 작업 큐(Redis Streams), Python 워커
+### 한 번에 띄우기
+
+```bash
+./scripts/dev.sh              # DB·Redis → 서버(:8080) → 사진 분석 워커 → 웹(:3000)
+./scripts/dev.sh --no-web     # 웹 없이
+./scripts/dev.sh --no-worker  # 워커 없이
+./scripts/dev.sh --qwen       # 워커를 로컬 Qwen 으로 (Claude API 키 없이)
+```
+
+서버는 `devlogin` 프로필로 뜨고 로그는 `bootrun.log`에 남는다. Ctrl+C 한 번이면 모두 꺼지고,
+DB·Redis 컨테이너는 `docker compose stop`으로 따로 끈다.
+
+### 따로 띄우기
+
+```bash
+docker compose up -d                  # PostgreSQL :5433, Redis :6380
+set -a; . ./.env; set +a
+./gradlew :bootstrap:bootRun
+```
+
+DB 스키마는 서버가 뜰 때 Flyway가 맞춘다 (`adapter/out-persistence/src/main/resources/db/migration`).
+
+### 테스트
+
+```bash
+./gradlew :core:domain:test :core:application:test   # DB 없이 (도메인 + UseCase, Fake 포트)
+./gradlew test                                       # 전체 (영속성 테스트는 Testcontainers라 Docker 필요)
+```
