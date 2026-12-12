@@ -6,6 +6,7 @@ import com.swacademy.interior.recommendation.application.port.`in`.ReviewerAccou
 import com.swacademy.interior.recommendation.application.port.`in`.ReviewedProduct
 import com.swacademy.interior.recommendation.application.port.`in`.ReviewerExploration
 import com.swacademy.interior.recommendation.application.port.out.ProductRepository
+import com.swacademy.interior.recommendation.application.port.out.ProductReviewQueryPort
 import com.swacademy.interior.recommendation.application.port.out.ReviewerAccountRepository
 import com.swacademy.interior.recommendation.application.port.out.ReviewerDirectoryPort
 import com.swacademy.interior.recommendation.domain.RecommendationException
@@ -22,6 +23,7 @@ class ReviewerAccountService(
     private val accounts: ReviewerAccountRepository,
     private val explore: ExploreReviewersUseCase,
     private val products: ProductRepository,
+    private val productReviews: ProductReviewQueryPort,
 ) : ReviewerAccountUseCase {
 
     override fun link(memberId: String, reviewer: ReviewerKey) {
@@ -49,7 +51,11 @@ class ReviewerAccountService(
         if (!exists(account.reviewer)) return emptyList()
         val reviews = directory.reviewsOf(account.reviewer.model, account.reviewer.reviewerId)
         val byId = products.findAllByIds(reviews.map { it.itemId }.toSet()).associateBy { it.id }
-        return reviews.sortedByDescending { it.reviewedAt }.mapNotNull { review -> byId[review.itemId]?.let { ReviewedProduct(it, review) } }
+        val bodies = productReviews.bodiesOf(account.reviewer.reviewerId, byId.keys)
+        val hidden = productReviews.hiddenItemIds(memberId)
+        return reviews.sortedByDescending { it.reviewedAt }.mapNotNull { review ->
+            byId[review.itemId]?.let { ReviewedProduct(it, review, bodies[review.itemId], review.itemId in hidden) }
+        }
     }
 
     private fun exists(reviewer: ReviewerKey): Boolean =

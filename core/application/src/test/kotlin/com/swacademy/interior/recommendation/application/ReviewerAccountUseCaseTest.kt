@@ -4,6 +4,7 @@ import com.swacademy.interior.recommendation.application.fake.FakeProductReposit
 import com.swacademy.interior.recommendation.application.fake.TABLES
 import com.swacademy.interior.recommendation.application.fake.product
 import com.swacademy.interior.recommendation.application.port.`in`.ReviewerAccountUseCase
+import com.swacademy.interior.recommendation.application.port.out.ProductReviewQueryPort
 import com.swacademy.interior.recommendation.application.port.out.ReviewerAccountRepository
 import com.swacademy.interior.recommendation.application.port.out.ReviewerDirectoryPort
 import com.swacademy.interior.recommendation.application.port.out.ReviewerScores
@@ -11,11 +12,14 @@ import com.swacademy.interior.recommendation.application.port.out.ReviewerTasteP
 import com.swacademy.interior.recommendation.application.service.ExploreReviewersService
 import com.swacademy.interior.recommendation.application.service.ReviewerAccountService
 import com.swacademy.interior.recommendation.domain.ProductId
+import com.swacademy.interior.recommendation.domain.ProductReview
 import com.swacademy.interior.recommendation.domain.RecommendationException
 import com.swacademy.interior.recommendation.domain.Review
 import com.swacademy.interior.recommendation.domain.ReviewerAccount
 import com.swacademy.interior.recommendation.domain.ReviewerKey
 import com.swacademy.interior.recommendation.domain.ReviewerModel
+import com.swacademy.interior.recommendation.domain.ReviewSort
+import com.swacademy.interior.recommendation.domain.ReviewSummary
 import com.swacademy.interior.recommendation.domain.ReviewerSummary
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -34,8 +38,15 @@ class ReviewerAccountUseCaseTest {
 
         override fun similarReviewers(model: ReviewerModel, reviewerId: String, limit: Int) = emptyList<Pair<String, Double>>()
     }
+    /** 상품 리뷰로 적재된 본문: U1 의 T1 리뷰만 */
+    private val productReviews = object : ProductReviewQueryPort {
+        override fun summaryOf(itemId: ProductId) = ReviewSummary.EMPTY
+        override fun page(itemId: ProductId, sort: ReviewSort, limit: Int, offset: Int) = emptyList<ProductReview>()
+        override fun bodiesOf(reviewerId: String, itemIds: Collection<ProductId>) =
+            if (reviewerId == "U1") mapOf(ProductId("T1") to "sturdy and nice").filterKeys { it in itemIds } else emptyMap()
+    }
     private val useCase: ReviewerAccountUseCase =
-        ReviewerAccountService(directory, accounts, ExploreReviewersService(directory, taste, products), products)
+        ReviewerAccountService(directory, accounts, ExploreReviewersService(directory, taste, products), products, productReviews)
 
     private val room = ReviewerKey(ReviewerModel.ROOM, "U1")
 
@@ -94,6 +105,8 @@ class ReviewerAccountUseCaseTest {
         useCase.link("m1", room)
 
         assertThat(useCase.reviewsOf("m1").map { it.review.title }).containsExactly("new", "old")
+        // 본문은 상품 리뷰로 적재된 것만 채운다 (고치기 창에 미리 넣는 값)
+        assertThat(useCase.reviewsOf("m1").map { it.body }).containsExactly(null, "sturdy and nice")
         assertThat(useCase.reviewsOf("kakao-member")).isEmpty()
     }
 

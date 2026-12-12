@@ -40,3 +40,13 @@ interface MemberReviewRepository : Repository<MemberReview, String> {
 fun interface DemoPurchasePort {
     fun purchasedItemIds(memberId: String): Set<String>
 }
+
+/**
+ * 시연 회원이 지운 학습 데이터 리뷰. 학습 데이터(원본)는 그대로 두고 "이 회원은 이 상품 리뷰를 지웠다"만 남긴다.
+ * 지운 리뷰는 내 리뷰·상품 리뷰 목록에서 빠지고, 구매 기록에는 산 상품으로 남는다 (다시 리뷰를 쓸 수 있다)
+ */
+interface DemoReviewHidingPort {
+    fun isHidden(memberId: String, itemId: String): Boolean
+
+    fun hide(memberId: String, itemId: String)
+}

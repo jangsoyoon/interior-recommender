@@ -92,6 +92,10 @@ data class ReviewedProductResponse(
     val rating: Double?,
     val title: String,
     val reviewedAt: Instant,
+    /** 내 리뷰(/me/reviews)에서만: 본문이 적재돼 있으면 고치기 창에 채운다 */
+    val body: String? = null,
+    /** 내 리뷰(/me/reviews)에서만: 회원이 지운 리뷰 (구매 기록에는 산 상품으로 남는다) */
+    val hidden: Boolean = false,
 )
 
 data class ScoredProductResponse(val product: ProductSummaryResponse, val score: Double)

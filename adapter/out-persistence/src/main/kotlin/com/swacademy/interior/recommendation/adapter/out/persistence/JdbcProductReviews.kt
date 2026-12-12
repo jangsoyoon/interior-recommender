@@ -26,7 +26,7 @@ class JdbcProductReviews(
     override fun summaryOf(itemId: ProductId): ReviewSummary {
         val rows = jdbcTemplate.query(
             "select round(rating)::int as star, count(*) as n, sum(rating) as total from (" +
-                "select rating from product_review where item_id = ? " +
+                "select rating from product_review pr where item_id = ? and $NOT_REPLACED " +
                 "union all select rating::numeric from member_review where item_id = ?" +
                 ") r group by round(rating)::int",
             { rs, _ -> Triple(rs.getObject("star") as Int?, rs.getInt("n"), rs.getDouble("total")) },
@@ -59,7 +59,7 @@ class JdbcProductReviews(
                 "from member_review mr join member m on m.member_id = mr.member_id where mr.item_id = ? " +
                 "union all " +
                 "select item_id, reviewer_id, rating, title, body, reviewed_at, null as reviewer_name, false as verified " +
-                "from product_review where item_id = ?" +
+                "from product_review pr where item_id = ? and $NOT_REPLACED" +
                 ") r order by verified desc, $order, reviewer_id limit ? offset ?",
             MAPPER,
             itemId.value,
@@ -69,7 +69,34 @@ class JdbcProductReviews(
         )
     }
 
+    override fun bodiesOf(reviewerId: String, itemIds: Collection<ProductId>): Map<ProductId, String> {
+        if (itemIds.isEmpty()) return emptyMap()
+        val marks = itemIds.joinToString(",") { "?" }
+        return jdbcTemplate.query(
+            "select item_id, body from product_review where reviewer_id = ? and item_id in ($marks)",
+            { rs, _ -> ProductId(rs.getString("item_id")) to rs.getString("body") },
+            reviewerId,
+            *itemIds.map { it.value }.toTypedArray(),
+        ).toMap()
+    }
+
+    override fun hiddenItemIds(memberId: String): Set<ProductId> =
+        jdbcTemplate.query(
+            "select item_id from hidden_reviewer_review where member_id = ?",
+            { rs, _ -> ProductId(rs.getString("item_id")) },
+            memberId,
+        ).toSet()
+
     companion object {
+        /**
+         * 시연 회원이 자기(연결된 학습 데이터 리뷰어) 리뷰를 고치면 member_review 로 저장되고, 지우면 hidden_reviewer_review 에 남는다.
+         * 그때는 원래 학습 데이터 리뷰를 빼서 같은 사람 리뷰가 두 번 보이거나(고침) 지운 리뷰가 남지(지움) 않게 한다
+         */
+        private const val NOT_REPLACED =
+            "not exists (select 1 from reviewer_account ra where ra.reviewer_id = pr.reviewer_id and (" +
+                "exists (select 1 from member_review mr where mr.member_id = ra.member_id and mr.item_id = pr.item_id) or " +
+                "exists (select 1 from hidden_reviewer_review h where h.member_id = ra.member_id and h.item_id = pr.item_id)))"
+
         private val MAPPER = RowMapper { rs, _ ->
             ProductReview(
                 itemId = ProductId(rs.getString("item_id")),

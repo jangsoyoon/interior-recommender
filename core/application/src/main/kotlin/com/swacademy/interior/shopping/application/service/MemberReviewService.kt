@@ -7,6 +7,7 @@ import com.swacademy.interior.shopping.application.port.`in`.ReviewWritingUseCas
 import com.swacademy.interior.shopping.application.port.`in`.WriteReviewCommand
 import com.swacademy.interior.shopping.application.port.`in`.WrittenReview
 import com.swacademy.interior.shopping.application.port.out.DemoPurchasePort
+import com.swacademy.interior.shopping.application.port.out.DemoReviewHidingPort
 import com.swacademy.interior.shopping.application.port.out.MemberReviewRepository
 import com.swacademy.interior.shopping.application.port.out.OrderRepository
 import com.swacademy.interior.shopping.domain.MemberReview
@@ -22,6 +23,7 @@ class MemberReviewService(
     private val orders: OrderRepository,
     private val demoPurchases: DemoPurchasePort,
     private val products: ProductRepository,
+    private val demoReviews: DemoReviewHidingPort,
 ) : ReviewWritingUseCase {
 
     @Transactional(readOnly = true)
@@ -38,9 +40,16 @@ class MemberReviewService(
         return reviews.save(MemberReview.write(command.memberId, command.itemId, command.rating, command.title, command.body))
     }
 
+    /**
+     * 내 리뷰를 지운다. 직접 쓴 리뷰는 지우고, 시연 회원의 학습 데이터 리뷰(고쳤든 안 고쳤든)는 숨긴다.
+     * 둘 다 없으면(이미 지웠으면) ReviewNotFound
+     */
     override fun delete(memberId: String, itemId: String) {
-        val review = reviews.findByMemberIdAndItemId(memberId, itemId) ?: throw ReviewException.ReviewNotFound(itemId)
-        reviews.delete(review)
+        val review = reviews.findByMemberIdAndItemId(memberId, itemId)
+        val datasetReview = itemId in demoPurchases.purchasedItemIds(memberId) && !demoReviews.isHidden(memberId, itemId)
+        if (review == null && !datasetReview) throw ReviewException.ReviewNotFound(itemId)
+        review?.let(reviews::delete)
+        if (datasetReview) demoReviews.hide(memberId, itemId)
     }
 
     @Transactional(readOnly = true)

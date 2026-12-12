@@ -11,6 +11,7 @@ import com.swacademy.interior.shopping.application.port.`in`.PlaceOrderCommand
 import com.swacademy.interior.shopping.application.port.`in`.ReviewWritingUseCase
 import com.swacademy.interior.shopping.application.port.`in`.WriteReviewCommand
 import com.swacademy.interior.shopping.application.port.out.CartRepository
+import com.swacademy.interior.shopping.application.port.out.DemoReviewHidingPort
 import com.swacademy.interior.shopping.application.port.out.MemberReviewRepository
 import com.swacademy.interior.shopping.application.port.out.OrderRepository
 import com.swacademy.interior.shopping.application.port.out.PaymentGatewayPort
@@ -42,7 +43,9 @@ class OrderAndReviewUseCaseTest {
     private val demo = mutableMapOf<String, Set<String>>()
     private val payments = Payments()
     private val ordering: OrderUseCase = OrderService(orders, carts, products, payments)
-    private val writing: ReviewWritingUseCase = MemberReviewService(reviews, orders, { demo[it].orEmpty() }, products)
+    private val hidden = HiddenReviews()
+    private val writing: ReviewWritingUseCase =
+        MemberReviewService(reviews, orders, { demo[it].orEmpty() }, products, hidden)
     private val schedule = FulfillmentSchedule(Duration.ofSeconds(30), Duration.ofMinutes(2), Duration.ofMinutes(5))
     private val fulfillment: OrderFulfillmentUseCase = OrderFulfillmentService(orders, schedule)
 
@@ -182,7 +185,27 @@ class OrderAndReviewUseCaseTest {
         writing.delete("demo", "C1")
 
         assertThat(writing.myReviews("demo")).isEmpty()
+        assertThat(hidden.hidden).containsExactly("demo" to "C1")
         assertThatThrownBy { writing.delete("demo", "C1") }.isInstanceOf(ReviewException.ReviewNotFound::class.java)
+    }
+
+    @Test
+    fun `시연 회원은 고치지 않은 학습 데이터 리뷰도 지울 수 있고, 산 상품이라 다시 쓸 수 있다`() {
+        demo["demo"] = setOf("C1")
+
+        writing.delete("demo", "C1")
+
+        assertThat(hidden.hidden).containsExactly("demo" to "C1")
+        assertThat(writing.eligibility("demo", "C1").canWrite()).isTrue()
+        assertThatThrownBy { writing.delete("demo", "C2") }.isInstanceOf(ReviewException.ReviewNotFound::class.java)
+    }
+}
+
+private class HiddenReviews : DemoReviewHidingPort {
+    val hidden = mutableSetOf<Pair<String, String>>()
+    override fun isHidden(memberId: String, itemId: String) = (memberId to itemId) in hidden
+    override fun hide(memberId: String, itemId: String) {
+        hidden += memberId to itemId
     }
 }
 

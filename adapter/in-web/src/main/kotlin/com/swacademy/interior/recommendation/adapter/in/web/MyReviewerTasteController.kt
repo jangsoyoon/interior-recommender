@@ -31,6 +31,6 @@ class MyReviewerTasteController(
     @GetMapping("/api/v1/me/reviews")
     fun reviews(@AuthenticationPrincipal principal: MemberPrincipal): List<ReviewedProductResponse> =
         accounts.reviewsOf(principal.memberId).map {
-            ReviewedProductResponse(it.product.toSummary(), it.review.rating, it.review.title, it.review.reviewedAt)
+            ReviewedProductResponse(it.product.toSummary(), it.review.rating, it.review.title, it.review.reviewedAt, it.body, it.hidden)
         }
 }

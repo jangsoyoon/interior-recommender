@@ -65,6 +65,10 @@ class ReviewerExploration(
 /** @param likedBy 이 상품을 높게 평가한 비슷한 리뷰어 수, score = 그 리뷰어들의 코사인 합 */
 class SimilarPick(val product: Product, val score: Double, val likedBy: Int)
 
-class ReviewedProduct(val product: Product, val review: Review)
+/**
+ * body: 리뷰 본문 (상품 리뷰로 적재된 경우만, 마이페이지에서 고칠 때 채워 둔다)
+ * hidden: 회원이 이 리뷰를 지웠다 (구매 기록에는 산 상품으로 남고, 내 리뷰에서는 빠진다)
+ */
+class ReviewedProduct(val product: Product, val review: Review, val body: String? = null, val hidden: Boolean = false)
 
 class ScoredProduct(val product: Product, val score: Double)
