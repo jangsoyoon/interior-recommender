@@ -63,19 +63,6 @@ Redis 7, Flyway, Gradle 9.
 - 테스트는 UseCase 인터페이스 기준 + Fake 포트로 작성한다.
 - 점수 가중치는 `CompatibilityWeights` 한 곳에서 관리하고, 평가(eval_fit_rules.py)로 확인한 뒤에만 바꾼다.
 
-## 실무 프로젝트(heavenly-api)와 비교
-
-| 항목 | heavenly-api | 이 프로젝트 | 이유 |
-|---|---|---|---|
-| 모듈 | 배포 단위(application/admin/partner) + 공용 library | 헥사고날 계층(domain/application/adapter/bootstrap) | 계층 경계를 컴파일로 강제. 배포 단위가 늘면 bootstrap을 여러 개 둔다 |
-| 도메인 위치 | library/domain 안에 엔티티·저장소·서비스·DTO 함께 | domain은 규칙만, 저장소·DTO는 포트와 어댑터로 분리 | 추천 규칙을 Spring·DB 없이 테스트 |
-| 의존성 | 모든 하위 모듈에 같은 의존성 일괄 적용 | 모듈마다 필요한 것만, 공통 설정은 buildSrc 컨벤션 플러그인 | 빌드 속도, 경계 유지 |
-| 웹 | WebFlux 함수형 라우터 + JPA(블로킹) | Spring MVC + Java 21 가상 스레드 | 블로킹 JPA와 리액티브 혼용 문제를 피함. 라우터/핸들러 분리의 장점은 컨트롤러-UseCase 분리로 유지 |
-| 예외 | 도메인별 예외 클래스 다수 + 하나의 ErrorMessageCode enum | 도메인은 sealed 예외, 웹에서 ErrorCode로 변환, RFC 7807 ProblemDetail | 코드 중복 방지(heavenly에는 같은 코드 번호가 여러 개), 표준 응답 형식 |
-| 매핑 | ModelMapper + MapStruct(kapt) | Kotlin 확장 함수 | 명시적이고 kapt가 필요 없음 |
-| 서비스 | Service 인터페이스 + Impl | UseCase 인터페이스 + Service | 같은 발상, 이름이 사용자 의도를 드러냄 |
-| 유지한 것 | 에러 코드 중앙 관리, 로컬 compose, allOpen 설정, 다중 모듈 | 그대로 가져옴 | |
-
 ## 실행
 
 ### 준비
