@@ -65,25 +65,17 @@ Redis 7, Flyway, Gradle 9.
 
 ## 실행
 
-### 준비
-
-1. JDK 21, Docker
-2. `.env.example`을 `.env`로 복사하고 값을 채운다 (`.env`는 커밋하지 않는다)
-   - 필수: `POSTGRES_PASSWORD`, `DB_PASSWORD` (같은 값)
-   - 카탈로그: `INTERIOR_SEED_DIR`, `INTERIOR_EMBEDDING_DIR` (interior-data 파이프라인 결과 폴더)
-   - 선택: `ANTHROPIC_API_KEY`(쇼핑 도우미), `TOSS_SECRET_KEY`(결제), `INTERIOR_KAKAO_*`·`INTERIOR_GOOGLE_CLIENT_IDS`(간편 로그인),
-     `INTERIOR_MAIL_*`(SMTP), `INTERIOR_INTERNAL_TOKEN`(워커용 내부 API)
-   - 선택 값이 비어 있으면 해당 기능만 꺼진 상태로 뜬다. 전체 목록은 `bootstrap/src/main/resources/application.yml`
-
-### 팀원 셋업 (처음 받을 때)
+### 빠른 실행: Docker 로 한 번에 (팀원 셋업)
 
 git에는 코드와 DB 스키마(Flyway)만 있다. **데이터는 git에 없으니** 아래 세 파일을 따로 받는다 (공유 드라이브 등).
 
 | 파일 | 내용 | 놓는 곳 |
 |---|---|---|
-| `interior-db.dump` | DB 전체 (상품·회원·보드·주문·리뷰…). 회원 데이터가 들어 있으니 외부 공유·커밋 금지 | 어디든 (복원에만 씀) |
+| `interior-db.dump` | DB 전체 (상품·회원·보드·주문·리뷰…). 회원 데이터가 들어 있으니 외부 공유·커밋 금지 | `interior-api/data/interior-db.dump` |
 | `interior-data-out.tar.gz` | 상품 CSV, CLIP 임베딩, 리뷰어·데모 계정, 취향 모델 | `interior-data/` 안에서 풀기 → `interior-data/out/...` |
 | `photos.tar.gz` | 업로드된 사진 | `interior-api/` 안에서 풀기 → `interior-api/data/photos` |
+
+필요한 것: Docker Desktop (Compose v2.24 이상). JDK·Node 는 없어도 된다.
 
 ```bash
 # 1) 세 저장소를 같은 상위 폴더에 받는다
@@ -91,29 +83,42 @@ git clone https://github.com/jangsoyoon/interior-api.git
 git clone https://github.com/jangsoyoon/interior-data.git
 git clone https://github.com/jangsoyoon/interior-web.git
 
-# 2) 데이터 파일 풀기
+# 2) 데이터 파일 놓기
 tar xzf interior-data-out.tar.gz -C interior-data
 tar xzf photos.tar.gz -C interior-api
+mv interior-db.dump interior-api/data/
 
-# 3) .env 만들기: 비밀번호는 아무 값이나 (POSTGRES_PASSWORD 와 DB_PASSWORD 를 같게),
-#    INTERIOR_SEED_DIR 등 경로는 .env.example 의 예시처럼 내 컴퓨터 절대경로로
+# 3) .env: POSTGRES_PASSWORD 만 아무 값으로 채우면 된다 (API 키는 선택)
 cd interior-api
 cp .env.example .env
 
-# 4) DB를 띄우고 덤프를 복원한다 (서버를 켜기 전에. 스키마·Flyway 기록까지 덤프에 들어 있다)
-docker compose up -d postgres
-docker compose exec -T postgres pg_restore -U interior -d interior --no-owner < /경로/interior-db.dump
-
-# 5) 실행
-./scripts/dev.sh --no-worker   # 워커는 interior-data/.venv 를 만든 뒤에
+# 4) 한 번에 띄우기: DB·Redis·서버·웹
+docker compose up --build
 ```
 
+- 다 뜨면 **http://localhost:3000** (API는 :8080). 첫 빌드는 몇 분 걸린다.
+- DB 볼륨을 처음 만들 때 `data/interior-db.dump` 를 자동으로 복원한다 (`scripts/db-init`). 덤프가 없으면 빈 DB로 뜨고 Flyway가 스키마만 만든다.
+- 데이터 폴더는 컨테이너 안 고정 경로로 연결되므로 `.env` 의 `INTERIOR_*_DIR` 경로는 compose 에서는 쓰이지 않는다.
+- 팀이 같이 쓰는 키 값은 공유 시트(`.env` 목록)를 보고 각 저장소의 `.env` 에 넣는다.
 - API 키(`ANTHROPIC_API_KEY`, `TOSS_SECRET_KEY`, 카카오·구글·메일)는 git으로 주고받지 않는다. 비워 두면 그 기능만 꺼진다.
-- 처음부터 다시 하려면 `docker compose down -v`(DB 볼륨 삭제) 후 4)부터.
-- 5433·6380 포트를 다른 컨테이너가 쓰고 있으면 `docker compose up`이 실패한다 (`docker ps`로 확인).
+  웹의 공개 키(`NEXT_PUBLIC_TOSS_CLIENT_KEY` 등)는 `interior-web/.env.local` 에 넣고 다시 `--build`.
+- 사진 분석 워커(파이썬)는 compose 에 없다. 필요하면 interior-data README 대로 `.venv` 를 만들고 따로 켠다.
+- 처음부터 다시: `docker compose down -v` (DB 볼륨 삭제) 후 `docker compose up --build`.
+- 3000·8080 이 이미 쓰이면: `WEB_PORT=3001 API_PORT=8081 docker compose up --build`.
+- `./scripts/dev.sh`(로컬 개발)와 동시에 켜면 3000·8080 이 겹친다. 하나만 켠다 (`docker compose stop api web`).
 - 덤프 만들기 (데이터를 주는 쪽): `docker compose exec -T postgres pg_dump -U interior -d interior -Fc > interior-db.dump`
 
-### 한 번에 띄우기
+### 개발 준비 (서버·웹을 로컬로 띄워 코드를 고칠 때)
+
+1. JDK 21, Node 20.9+, Docker. 세 저장소가 같은 상위 폴더에 있어야 한다
+2. `.env.example`을 `.env`로 복사하고 값을 채운다 (`.env`는 커밋하지 않는다)
+   - 필수: `POSTGRES_PASSWORD`, `DB_PASSWORD` (같은 값)
+   - 데이터 경로: `INTERIOR_SEED_DIR`, `INTERIOR_EMBEDDING_DIR` 등 (`.env.example` 의 예시처럼 내 컴퓨터 절대 경로)
+   - 선택: `ANTHROPIC_API_KEY`(쇼핑 도우미), `TOSS_SECRET_KEY`(결제), `INTERIOR_KAKAO_*`·`INTERIOR_GOOGLE_CLIENT_IDS`(간편 로그인),
+     `INTERIOR_MAIL_*`(SMTP), `INTERIOR_INTERNAL_TOKEN`(워커용 내부 API)
+   - 선택 값이 비어 있으면 해당 기능만 꺼진 상태로 뜬다. 전체 목록은 `bootstrap/src/main/resources/application.yml`
+
+### 개발할 때 (서버·웹을 로컬로)
 
 ```bash
 ./scripts/dev.sh              # DB·Redis → 서버(:8080) → 사진 분석 워커 → 웹(:3000)
@@ -128,7 +133,7 @@ DB·Redis 컨테이너는 `docker compose stop`으로 따로 끈다.
 ### 따로 띄우기
 
 ```bash
-docker compose up -d                  # PostgreSQL :5433, Redis :6380
+docker compose up -d postgres redis   # PostgreSQL :5433, Redis :6380 (서버·웹 컨테이너는 빼고)
 set -a; . ./.env; set +a
 ./gradlew :bootstrap:bootRun
 ```

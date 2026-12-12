@@ -1,6 +1,13 @@
-# 로컬 개발용 의존 서비스. 비밀번호는 같은 폴더의 .env 파일에 직접 넣는다 (.env는 커밋하지 않음).
-#   POSTGRES_PASSWORD=...
-# 다른 프로젝트 컨테이너와 포트가 겹치지 않게 5433, 6380을 쓴다.
+# 한 번에 띄우기: docker compose up --build  →  웹 http://localhost:3000, API http://localhost:8080
+#   DB·Redis만 (서버는 IDE·bootRun 으로): docker compose up -d postgres redis   (scripts/dev.sh 가 이렇게 쓴다)
+#
+# 폴더 구조: interior-api, interior-data, interior-web 이 같은 상위 폴더에 있다고 본다.
+# 데이터 (git 에 없음, README '팀원 셋업'):
+#   ../interior-data/out           상품 CSV·임베딩·리뷰어·데모 계정·취향 모델 → api 컨테이너 /data/interior-data
+#   ./data/photos                  업로드 사진                              → api 컨테이너 /data/photos
+#   ./data/interior-db.dump        있으면 DB 볼륨을 처음 만들 때 자동 복원
+# 비밀번호·API 키는 같은 폴더의 .env (커밋하지 않음). 필수는 POSTGRES_PASSWORD 하나.
+# 다른 프로젝트 컨테이너와 포트가 겹치지 않게 DB 5433, Redis 6380. 서버·웹 포트는 API_PORT, WEB_PORT 로 바꿀 수 있다.
 services:
   postgres:
     image: pgvector/pgvector:pg16      # 나중에 이미지 벡터 검색(pgvector)으로 옮길 수 있게
@@ -12,15 +19,63 @@ services:
       - "5433:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+      - ./scripts/db-init:/docker-entrypoint-initdb.d:ro
+      - ./data:/seed:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U interior"]
+      # TCP 로 확인한다: 처음 켤 때 덤프를 복원하는 동안(소켓만 열림)은 아직 준비 안 된 것으로 본다
+      test: ["CMD-SHELL", "pg_isready -U interior -h 127.0.0.1"]
       interval: 5s
       retries: 10
+      start_period: 5m
 
-  redis:                                # 공간 사진 분석 작업 큐 (Redis Streams)
+  redis:                                # 공간 사진 분석 작업 큐 (Redis Streams), 로그인 세션
     image: redis:7
     ports:
       - "6380:6379"
+
+  api:
+    build: .
+    ports:
+      - "${API_PORT:-8080}:8080"
+    env_file:
+      - path: .env                      # API 키 등 (아래 environment 가 같은 이름을 덮어쓴다)
+        required: false
+    environment:
+      SPRING_PROFILES_ACTIVE: devlogin  # 개발용 로그인·localhost CORS
+      DB_URL: jdbc:postgresql://postgres:5432/interior
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      INTERIOR_PHOTO_DIR: /data/photos
+      INTERIOR_SEED_DIR: /data/interior-data/backend
+      INTERIOR_EMBEDDING_DIR: /data/interior-data/backend
+      INTERIOR_REVIEWERS_DIR: /data/interior-data/backend/reviewers
+      INTERIOR_DEMO_ACCOUNTS_FILE: /data/interior-data/backend/demo_accounts.csv
+      INTERIOR_SPIKE_DIRS: /data/interior-data/spike/interior_dining_v3,/data/interior-data/spike/interior_room_v4b_mu3_photo
+    volumes:
+      - ../interior-data/out:/data/interior-data:ro
+      - ./data/photos:/data/photos
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8080/actuator/health"]
+      interval: 5s
+      retries: 60
+      start_period: 3m                  # 처음 켤 때 카탈로그 적재·임베딩 읽기
+
+  web:
+    build:
+      context: ../interior-web
+      args:
+        API_ORIGIN: http://api:8080     # 웹 서버가 /api 요청을 넘길 곳 (컨테이너 사이 주소)
+    ports:
+      - "${WEB_PORT:-3000}:3000"
+    depends_on:
+      api:
+        condition: service_healthy
 
 volumes:
   pgdata:

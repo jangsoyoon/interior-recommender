@@ -1,0 +1,13 @@
+# 이미지에는 빌드에 필요한 소스만 (비밀 값·데이터·빌드 결과는 넣지 않음)
+.git
+.gradle
+.idea
+.kotlin
+**/build
+data
+scripts
+*.sql
+*.dump
+*.log
+.env
+.env.*

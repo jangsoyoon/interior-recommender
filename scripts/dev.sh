@@ -47,7 +47,7 @@ if ! docker info >/dev/null 2>&1; then
   for _ in $(seq 1 60); do docker info >/dev/null 2>&1 && break; sleep 2; done
   docker info >/dev/null 2>&1 || { echo "[dev] Docker 를 켜지 못했어요"; exit 1; }
 fi
-docker compose up -d >/dev/null || exit 1
+docker compose up -d postgres redis >/dev/null || exit 1   # 서버·웹 컨테이너는 띄우지 않는다 (여기서 로컬로 띄움)
 echo "[dev] DB·Redis 기다리는 중…"
 for _ in $(seq 1 60); do
   docker compose exec -T postgres pg_isready -U interior >/dev/null 2>&1 && break; sleep 1
