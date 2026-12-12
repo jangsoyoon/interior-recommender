@@ -116,6 +116,8 @@ docker compose up --build
    - 데이터 경로: `INTERIOR_SEED_DIR`, `INTERIOR_EMBEDDING_DIR` 등 (`.env.example` 의 예시처럼 내 컴퓨터 절대 경로)
    - 선택: `ANTHROPIC_API_KEY`(쇼핑 도우미), `TOSS_SECRET_KEY`(결제), `INTERIOR_KAKAO_*`·`INTERIOR_GOOGLE_CLIENT_IDS`(간편 로그인),
      `INTERIOR_MAIL_*`(SMTP), `INTERIOR_INTERNAL_TOKEN`(워커용 내부 API)
+   - `INTERIOR_INTERNAL_TOKEN`: 사진 분석 워커가 결과를 `/internal` API로 보낼 때 쓰는 비밀 값. 비우면 서버가 거절해서
+     분석 결과가 반영되지 않는다. 각자 아무 긴 문자열로 정하고 **`interior-data/.env` 에도 같은 값**을 넣는다 (팀 공유 불필요)
    - 선택 값이 비어 있으면 해당 기능만 꺼진 상태로 뜬다. 전체 목록은 `bootstrap/src/main/resources/application.yml`
 
 ### 개발할 때 (서버·웹을 로컬로)
