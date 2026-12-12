@@ -12,7 +12,9 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 /**
- * {root}/{analysisId}/room.jpg 처럼 저장하고 절대 경로를 돌려준다. 파일 이름은 사용자 입력을 쓰지 않는다.
+ * {root}/{analysisId}/room.jpg 처럼 저장하고 저장소 폴더 기준 상대 경로({analysisId}/room.jpg)를 돌려준다.
+ * DB에는 이 상대 경로가 남으므로 저장소 폴더를 옮기거나 다른 컴퓨터에서 DB를 복원해도 그대로 찾는다.
+ * 파일 이름은 사용자 입력을 쓰지 않는다.
  * 저장 전에 PhotoSanitizer 로 다시 그려서 위치·촬영 정보를 지우므로, 저장되는 사진은 항상 메타데이터 없는 JPEG 다.
  */
 @Component
@@ -26,7 +28,7 @@ class LocalPhotoStorage(
         val dir = Files.createDirectories(root.resolve(analysisId))
         val file = dir.resolve("${kind.fileStem}.jpg")
         Files.write(file, clean)
-        return file.toString()
+        return root.relativize(file).joinToString("/")
     }
 
     /** 저장소 폴더 안의 파일만 읽는다 (DB에 남은 경로가 무엇이든 폴더 밖은 열지 않음) */
@@ -36,11 +38,13 @@ class LocalPhotoStorage(
     }
 
     /**
-     * DB의 절대 경로가 저장소 폴더 밖이면(폴더 이름을 바꿨거나 다른 컴퓨터에서 복원한 DB)
-     * 끝의 {분석번호}/{파일} 만 떼어 지금 저장소 폴더에서 찾는다. 그래도 저장소 폴더 밖은 열지 않는다
+     * 상대 경로는 저장소 폴더 기준으로 찾는다.
+     * 예전에 저장한 절대 경로가 저장소 폴더 밖이면(폴더 이름을 바꿨거나 다른 컴퓨터에서 복원한 DB)
+     * 끝의 {분석번호}/{파일} 만 떼어 지금 저장소 폴더에서 찾는다. 어느 쪽이든 저장소 폴더 밖은 열지 않는다
      */
     private fun locate(path: String): Path? {
-        val file = Path.of(path).toAbsolutePath().normalize()
+        val given = Path.of(path)
+        val file = (if (given.isAbsolute) given else root.resolve(given)).normalize()
         if (file.startsWith(root)) return file.takeIf { Files.isRegularFile(it) }
         val name = file.fileName ?: return null
         val dir = file.parent?.fileName ?: return null

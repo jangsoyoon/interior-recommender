@@ -60,6 +60,20 @@ class LocalPhotoStorageTest {
     }
 
     @Test
+    fun `저장소 폴더 기준 상대 경로를 돌려주고, 폴더를 옮겨도 그 경로로 읽는다`() {
+        val path = storage().store("a1", PhotoKind.ROOM, png())
+        assertThat(path).isEqualTo("a1/room.jpg")
+
+        Files.move(temp.resolve("photos"), temp.resolve("moved"))
+        val moved = LocalPhotoStorage(PhotoStorageProperties(temp.resolve("moved").toString()))
+        assertThat(moved.read(path)).isNotNull()
+        // 상대 경로로 저장소 밖을 가리켜도 밖의 파일은 읽지 않는다
+        Files.createDirectories(temp.resolve("secret"))
+        Files.writeString(temp.resolve("secret/x.jpg"), "x")
+        assertThat(moved.read("../secret/x.jpg")).isNull()
+    }
+
+    @Test
     fun `DB 경로가 예전 폴더를 가리켜도 지금 저장소 폴더의 같은 사진을 읽는다`() {
         val storage = storage()
         storage.store("a1", PhotoKind.ROOM, png())

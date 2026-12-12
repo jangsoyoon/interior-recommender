@@ -19,7 +19,8 @@ import javax.imageio.ImageIO
 class LocalAvatarStorage(
     properties: PhotoStorageProperties,
 ) : AvatarStoragePort {
-    private val root: Path = Path.of(properties.root).toAbsolutePath().normalize().resolve("avatars")
+    private val photoRoot: Path = Path.of(properties.root).toAbsolutePath().normalize()
+    private val root: Path = photoRoot.resolve("avatars")
 
     override fun store(memberId: String, bytes: ByteArray): String {
         require(SAFE_ID.matches(memberId)) { "회원 번호 형식이 아닙니다" }
@@ -28,7 +29,7 @@ class LocalAvatarStorage(
         Files.createDirectories(root)
         val file = root.resolve("$memberId-${System.currentTimeMillis()}.jpg")
         Files.write(file, square)
-        return file.toString()
+        return photoRoot.relativize(file).joinToString("/")   // avatars/{파일}: 저장소 폴더 기준 상대 경로
     }
 
     override fun read(path: String): StoredAvatar? {
@@ -43,10 +44,12 @@ class LocalAvatarStorage(
 
     /**
      * 저장소 폴더 바로 아래 파일만 (DB에 남은 경로가 무엇이든 밖은 열지 않음).
-     * 경로가 다른 폴더를 가리키면(폴더 이름을 바꿨거나 다른 컴퓨터에서 복원한 DB) 파일 이름만 떼어 지금 폴더에서 찾는다
+     * 상대 경로(avatars/{파일})는 사진 저장소 폴더 기준으로 찾는다.
+     * 예전 절대 경로가 다른 폴더를 가리키면(폴더 이름을 바꿨거나 다른 컴퓨터에서 복원한 DB) 파일 이름만 떼어 지금 폴더에서 찾는다
      */
     private fun inside(path: String): Path? {
-        val file = Path.of(path).toAbsolutePath().normalize()
+        val given = Path.of(path)
+        val file = (if (given.isAbsolute) given else photoRoot.resolve(given)).normalize()
         if (file.parent == root) return file
         val name = file.fileName?.toString() ?: return null
         return root.resolve(name).normalize().takeIf { it.parent == root }
